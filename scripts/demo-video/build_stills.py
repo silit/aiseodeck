@@ -3,9 +3,10 @@
 
   python3 scripts/demo-video/build_stills.py scenes.json out.mp4 [--stills-only DIR] [--crf N]
 
-The demo video of the resubmission (November 2026) was made with this script from
-assets/marketplace/resubmission-2026-11/demo-video-scenes.json. The frames it names (1568 x 744 captures
-of the live app) are not kept in the repository. Run it from the root of the repository, with the scene
+The demo videos of the resubmissions were made with this script from
+assets/marketplace/resubmission-2026-11/demo-video-scenes.json (captures of 1568 x 744) and
+assets/marketplace/resubmission-2026-12/demo-video-scenes.json (captures of the browser window). The frames
+are not kept in the repository; a capture of any size is fitted into the picture area. Run it from the root of the repository, with the scene
 list in the folder that holds `frames/`. It needs ffmpeg, Pillow and the Inter fonts in FONT_DIR.
 
 scenes.json: a list of scenes. A scene with "img" is a captured screen with a caption under it; one without is a
@@ -18,8 +19,7 @@ import json, os, subprocess, sys, tempfile
 from PIL import Image, ImageDraw, ImageFont
 
 W, H = 1920, 1080
-SRC_W, SRC_H = 1568, 744            # a captured frame; a shorter picture sits at the top
-PIC_H = round(SRC_H * W / SRC_W)    # 911
+PIC_H = 911                         # the picture area above the caption band; a capture is fitted into W x PIC_H
 BAND = (15, 20, 51)                 # the app's navy
 LINE = (38, 46, 92)
 INK = (255, 255, 255)
@@ -53,13 +53,13 @@ def compose(scene, t0, total, base):
     d = ImageDraw.Draw(canvas)
     if scene.get('img'):
         im = Image.open(os.path.join(base, scene['img'])).convert('RGB')
-        if im.size[0] != SRC_W:
-            raise SystemExit('unexpected width %s in %s' % (im.size, scene['img']))
+        # a capture of any size: cut to crop_h if given, then fitted into the picture area (W x PIC_H) and centred
         ch = scene.get('crop_h') or im.size[1]
-        im = im.crop((0, 0, SRC_W, min(ch, SRC_H, im.size[1])))
-        im = im.resize((W, round(im.size[1] * W / SRC_W)), Image.LANCZOS)
-        canvas.paste(im, (0, 0))
-        d.rectangle([0, im.size[1], W, im.size[1] + 1], fill=LINE)
+        im = im.crop((0, 0, im.size[0], min(ch, im.size[1])))
+        k = min(W / im.size[0], PIC_H / im.size[1])
+        im = im.resize((round(im.size[0] * k), round(im.size[1] * k)), Image.LANCZOS)
+        canvas.paste(im, ((W - im.size[0]) // 2, 0))
+        d.rectangle([0, PIC_H, W, PIC_H + 1], fill=LINE)
         fnt = font('Inter-Medium.otf', 33)
         lines = wrap(d, scene.get('text', ''), fnt, W - 300)
         if len(lines) > 3:

@@ -41,7 +41,7 @@ const grouped = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 function buildSection(version, bundle, sums, sizes) {
   const lines = ['', '## This build', '',
     `- Panel version: ${version}. It is \`VERSION\` at the top of \`app.js\`, and the panel shows "AI SEO Deck panel ${version}" at the foot of every screen.`,
-    `- \`bundle.zip\`: ${grouped(bundle.length)} bytes, SHA-256 \`${sha256(bundle)}\`. This review ZIP was made from the files inside that bundle; it is the bundle uploaded in the app's settings for review and installed on the testing site.`,
+    `- \`bundle.zip\`: ${grouped(bundle.length)} bytes, SHA-256 \`${sha256(bundle)}\`. This review ZIP was made from the files inside that bundle; it is the bundle published in the app's settings and installed on the testing site.`,
     '- The seven files, the same bytes in `bundle.zip`, in this ZIP and in our repository:', ''];
   for (const n of Object.keys(sums).sort()) lines.push(`  - \`${n}\`: ${grouped(sizes[n])} bytes, SHA-256 \`${sums[n]}\``);
   return lines.join('\n') + '\n';
