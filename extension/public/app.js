@@ -5,15 +5,25 @@
 // Talks to the app with a Webflow ID token; nothing else identifies the user.
 (function () {
   'use strict';
+  // The version of this panel. It stands at the foot of the panel and in the README of the review ZIP, so the panel
+  // open in the Designer can be matched to its source.
+  var VERSION = '2.1.0';
   var API = 'https://aiseodeck.silitlabs.com';
   var app = document.getElementById('app');
   var S = {
     view: 'page',
+    // The page shown now. It is replaced when the user opens another page in the Designer, so work that is still on
+    // its way never reads it: a suggestion and an Apply each take their own copy of the page when they start
+    // (target(), below) and use that copy until they are done.
     info: null,
     ctx: null,
-    meta: null, // what is in the two fields of the editor
-    ai: null, // the last title and description the AI wrote, to label them as a suggestion
-    busy: '',
+    // The editor of each page, under the id the Designer gives the page: the text of its two fields and the last
+    // suggestion the AI wrote for it. A suggestion is kept under the id of the page it was asked for, and the editor
+    // of a page shows that page's entry and no other.
+    drafts: {},
+    // Work on its way, page by page: 'write' while the AI writes for the page, 'apply' while the Designer sets its
+    // title and description.
+    jobs: {},
     msg: null
   };
   // Every read of the open page takes the next number. An answer that belongs to an earlier read (the user has
@@ -188,6 +198,18 @@
     }
     return info;
   }
+  // The page an action works on, taken once, when the action starts: a frozen copy of the page shown at that
+  // moment, with the Designer's page object. Opening another page replaces S.info and never this copy, so a
+  // suggestion is kept for this page and the two values are set on this page, whichever page is open by the time the
+  // work is done.
+  function target() {
+    var i = S.info;
+    return Object.freeze({ siteId: i.siteId, pageId: i.pageId, page: i.page, path: i.path, name: i.name || i.path });
+  }
+  // Whether the page of a target is the page shown now. While the panel reads another page, no page is shown.
+  function showing(t) {
+    return !!(S.info && S.info.siteId === t.siteId && S.info.pageId === t.pageId);
+  }
   // Every request carries a fresh ID token from the Designer. The token is short lived and is not kept.
   // info: the page the request is about, taken when the request starts.
   async function call(route, body, info) {
@@ -227,10 +249,9 @@
     var mine = ++turn;
     S.view = 'page';
     S.msg = null;
-    S.meta = null;
-    S.ai = null;
-    S.busy = '';
-    render(h('p', { class: 'loading', text: 'Reading this page…' }));
+    // no page is shown until the Designer has said which one is open
+    S.info = null;
+    render(h('p', { class: 'loading', text: 'Reading this page…' }), true);
     say('Reading this page');
     var info;
     try {
@@ -254,9 +275,11 @@
   }
 
   /* ---------- screens ---------- */
-  function render(node) {
+  // Draws a screen. Every screen but the short one shown while a page is read ends with the panel's version.
+  function render(node, bare) {
     app.textContent = '';
     add(app, node);
+    if (!bare) add(app, versionLine());
   }
   function topBar(withBack, title) {
     if (withBack)
@@ -295,14 +318,19 @@
         : null
     );
   }
-  function msgBox() {
-    if (!S.msg) return null;
-    if (S.msg.kind !== 'err') say(S.msg.text);
+  function msgBox(m) {
+    m = m || S.msg;
+    if (!m) return null;
+    if (m.kind !== 'err') say(m.text);
     return h('div', {
-      class: 'msg ' + S.msg.kind,
-      role: S.msg.kind === 'err' ? 'alert' : null,
-      text: S.msg.text
+      class: 'msg ' + m.kind,
+      role: m.kind === 'err' ? 'alert' : null,
+      text: m.text
     });
+  }
+  // The foot of every screen ends with the version of the panel.
+  function versionLine() {
+    return h('span', { class: 'ver', text: 'AI SEO Deck panel ' + VERSION });
   }
   // On a site with more than one language the panel cannot see which one the Designer is showing, so it says
   // what Apply does and where the suggestion comes from.
@@ -616,10 +644,41 @@
     });
   }
 
+  // What goes with a suggestion: what it was written for and from, and that nothing changes before Apply.
+  function writtenNote(r) {
+    return (
+      (r.keyword
+        ? 'Written by AI for the keyword ' + r.keyword + ', from this page as the Webflow API returned it'
+        : 'Written by AI from this page as the Webflow API returned it') +
+      ' (its SEO settings and its text). It is a suggestion: nothing is changed until you press Apply.'
+    );
+  }
+
+  // Sets the title, then the description, on the page object of a target: the page Apply was pressed for. Nothing
+  // here reads the page shown now. Answers what the Designer took.
+  async function setOnPage(t, title, description) {
+    var took = { title: false, description: false };
+    try {
+      await t.page.setTitle(title);
+      took.title = true;
+      await t.page.setDescription(description);
+      took.description = true;
+    } catch (e) {
+      /* `took` says how far the Designer got */
+    }
+    return took;
+  }
+
+  // The editor of the page shown now, bound to that page: `here` is taken when the editor is drawn, the text of its
+  // fields is kept under that page's id, and both of its buttons work on `here` until they are done.
   function drawMeta() {
     var c = S.ctx;
+    var here = target();
+    var pageName = S.info.name;
     var template = isTemplate();
-    var m = S.meta || { title: S.info.title || '', description: S.info.description || '' };
+    var d = S.drafts[here.pageId] || null;
+    var now = { title: S.info.title || '', description: S.info.description || '' };
+    var m = d || now;
     var title = h('input', { type: 'text', id: 'mt', maxlength: '90', value: m.title });
     var desc = h('textarea', { id: 'md', maxlength: '200', rows: '4' });
     desc.value = m.description;
@@ -629,19 +688,31 @@
       dTag = h('span', { class: 'tag', text: 'Suggested by AI' });
     var serpT = h('span', { class: 't' }),
       serpD = h('span', { class: 'd' });
+    // Keeps the text of the fields for this page. Fields that hold the page's own values and no suggestion keep
+    // nothing, so the editor opens on what the page has now.
     function sync() {
-      S.meta = { title: title.value, description: desc.value };
+      var cur = S.drafts[here.pageId];
+      var ai = cur ? cur.ai : null;
+      if (ai || title.value !== now.title || desc.value !== now.description)
+        S.drafts[here.pageId] = {
+          title: title.value,
+          description: desc.value,
+          ai: ai,
+          note: cur ? cur.note : ''
+        };
+      else delete S.drafts[here.pageId];
       tCount.replaceWith((tCount = counter(title.value.length, 'title')));
       dCount.replaceWith((dCount = counter(desc.value.length, 'description')));
       // the label stays only while the field holds exactly what the AI wrote
-      tTag.hidden = !(S.ai && S.ai.title === title.value);
-      dTag.hidden = !(S.ai && S.ai.description === desc.value);
-      serpT.textContent = title.value || S.info.name || 'Page title';
+      tTag.hidden = !(ai && ai.title === title.value);
+      dTag.hidden = !(ai && ai.description === desc.value);
+      serpT.textContent = title.value || pageName || 'Page title';
       serpD.textContent = desc.value || 'The description shows here.';
     }
     title.addEventListener('input', sync);
     desc.addEventListener('input', sync);
-    var busy = S.busy;
+    var busy = S.jobs[here.pageId] || '';
+    var kwId = c.keywords[0] ? c.keywords[0].id : '';
     var write = h(
       'button',
       {
@@ -649,32 +720,39 @@
         type: 'button',
         disabled: !!busy || template,
         click: async function () {
-          var mine = turn;
-          S.busy = 'write';
+          // the page this suggestion is for: the page of this editor
+          var t = here;
+          S.jobs[t.pageId] = 'write';
           S.msg = { kind: 'info', text: 'Writing from this page, this takes a few seconds…' };
           drawMeta();
-          var r = await call('suggest', { what: 'meta', keywordId: c.keywords[0] ? c.keywords[0].id : '' });
-          // the user has moved to another page while the AI was writing: that page is on screen now
-          if (mine !== turn) return;
-          S.busy = '';
-          if (r.ok) {
-            S.meta = { title: r.meta.title, description: r.meta.description };
-            S.ai = { title: r.meta.title, description: r.meta.description };
-            S.msg = {
-              kind: 'ok',
-              text:
-                (r.keyword
-                  ? 'Written by AI for the keyword ' + r.keyword + ', from the text of this page in Webflow.'
-                  : 'Written by AI from the text of this page in Webflow.') +
-                ' It is a suggestion: nothing is changed until you press Apply.'
+          var r = (await call('suggest', { what: 'meta', keywordId: kwId }, t)) || {};
+          delete S.jobs[t.pageId];
+          // A suggestion is kept only when the app says it was written for this page, and only under this page's id:
+          // it can reach the editor of this page and of no other.
+          var ok = !!(r.ok && r.meta && r.pageId === t.pageId);
+          if (ok)
+            S.drafts[t.pageId] = {
+              title: r.meta.title,
+              description: r.meta.description,
+              ai: { title: r.meta.title, description: r.meta.description },
+              note: writtenNote(r)
             };
-          } else S.msg = { kind: 'err', text: r.error || 'No suggestion this time.' };
+          // another page is open now: its own view is on screen, and the suggestion waits in the editor of its page
+          if (!showing(t)) return;
+          S.msg = ok
+            ? { kind: 'ok', text: writtenNote(r) }
+            : {
+                kind: 'err',
+                text: r.ok
+                  ? 'The answer was not about this page, so it is not shown. Try again.'
+                  : r.error || 'No suggestion this time.'
+              };
           // drawn in the view the user is in now: someone who went back to the page finds the suggestion in the
           // editor when they open it again
           draw();
         }
       },
-      S.ai ? 'Write again' : 'Write with AI'
+      d && d.ai ? 'Write again' : 'Write with AI'
     );
     var apply = h(
       'button',
@@ -683,46 +761,43 @@
         type: 'button',
         disabled: !!busy || !c.plan.canApply || template,
         click: async function () {
-          // The page this editor was opened for. Everything below is done to that page, also when the user
-          // moves to another page in the Designer before it has finished.
-          var info = S.info,
-            mine = turn;
-          var t = title.value.replace(/\s+/g, ' ').trim(),
-            d = desc.value.replace(/\s+/g, ' ').trim();
-          if (t.length < 5 || d.length < 20) {
+          // The page Apply was pressed for: the page of this editor. Both values are set on it, also when the user
+          // opens another page in the Designer before the Designer has taken them.
+          var t = here;
+          var tv = title.value.replace(/\s+/g, ' ').trim(),
+            dv = desc.value.replace(/\s+/g, ' ').trim();
+          if (tv.length < 5 || dv.length < 20) {
             S.msg = {
               kind: 'err',
               text: 'Write a title of at least 5 characters and a description of at least 20.'
             };
             return drawMeta();
           }
-          S.busy = 'apply';
+          S.jobs[t.pageId] = 'apply';
+          S.msg = null;
           drawMeta();
-          var titleSet = false;
-          try {
-            await info.page.setTitle(t);
-            titleSet = true;
-            await info.page.setDescription(d);
-          } catch (e) {
+          var took = await setOnPage(t, tv, dv);
+          delete S.jobs[t.pageId];
+          var where = t.name === t.path ? t.path : t.name + ' (' + t.path + ')';
+          if (!took.description) {
+            var text = took.title
+              ? 'The Designer took the title but not the description. Try again.'
+              : 'The Designer did not take the change. Switch to Design mode and try again.';
+            // another page is open now: the Designer's notification says what happened, with the page's name
+            if (!showing(t)) return notify('Error', where + ': ' + text);
             // what the Designer took is what the page has now
-            if (titleSet) info.title = t;
-            if (mine !== turn) return;
-            S.busy = '';
-            S.msg = {
-              kind: 'err',
-              text: titleSet
-                ? 'The Designer took the title but not the description. Try again.'
-                : 'The Designer did not take the change. Switch to Design mode and try again.'
-            };
+            if (took.title) S.info.title = tv;
+            S.msg = { kind: 'err', text: text };
             return draw();
           }
+          delete S.drafts[t.pageId];
           // tells the app that this keyword got a fix; the app reads the page's values from Webflow itself
-          await call('applied', { keywordId: c.keywords[0] ? c.keywords[0].id : '' }, info);
-          notify('Success', 'Title and description set. Publish the site to make them live.');
+          await call('applied', { keywordId: kwId }, t);
+          notify('Success', 'Title and description set on ' + where + '. Publish the site to make them live.');
           // another page is open now: it is on screen already, and the notification above has said what was done
-          if (mine !== turn) return;
+          if (!showing(t)) return;
           await load();
-          if (turn === mine + 1 && S.ctx && S.ctx.ok && S.ctx.site.ready) {
+          if (showing(t) && S.ctx && S.ctx.ok && S.ctx.site.ready) {
             S.msg = {
               kind: 'ok',
               text: 'Title and description set on this page. Publish the site to make them live.'
@@ -733,6 +808,14 @@
       },
       busy === 'apply' ? 'Applying…' : 'Apply to this page'
     );
+    // The message of the moment; without one, what is still on its way for this page, or the note of a suggestion
+    // that waits in the fields.
+    var shown =
+      S.msg ||
+      (busy === 'write' ? { kind: 'info', text: 'Writing from this page, this takes a few seconds…' } : null) ||
+      (d && d.ai && d.note && d.title === d.ai.title && d.description === d.ai.description
+        ? { kind: 'ok', text: d.note }
+        : null);
     var body = h(
       'form',
       {
@@ -741,7 +824,7 @@
           e.preventDefault();
         }
       },
-      msgBox(),
+      msgBox(shown),
       languagesNote(),
       template
         ? h('div', {
@@ -753,8 +836,8 @@
         'div',
         { class: 'now', 'aria-label': 'On this page now' },
         h('span', { class: 'k', text: 'On this page now, in the Designer' }),
-        h('span', { class: 'v', text: (S.info.title || '').trim() || '(no SEO title)' }),
-        h('span', { class: 'v sub', text: (S.info.description || '').trim() || '(no meta description)' })
+        h('span', { class: 'v', text: now.title.trim() || '(no SEO title)' }),
+        h('span', { class: 'v sub', text: now.description.trim() || '(no meta description)' })
       ),
       h(
         'div',

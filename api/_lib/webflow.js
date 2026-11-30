@@ -13,6 +13,40 @@ const SCOPES = ['authorized_user:read', 'sites:read', 'pages:read', 'pages:write
 // opens the panel loads it from there. The id in it is the app's own, not the OAuth client id.
 const PANEL_ORIGIN = 'https://6af730d2ef364c450fd995ce.webflow-ext.com';
 
+const { AsyncLocalStorage } = require('async_hooks');
+
+// Which Webflow API endpoints a piece of work called, and how often. Site health and the suggestions keep this list
+// with what they read, so the screens can say exactly where their data came from (see record()). An endpoint is
+// written with its ids as names: GET /v2/pages/{page_id}/dom.
+const recording = new AsyncLocalStorage();
+function endpointOf(method, path) {
+  const p = String(path).split('?')[0]
+    .replace(/^\/v2\/sites\/[^/]+/, '/v2/sites/{site_id}')
+    .replace(/^\/v2\/pages\/[^/]+/, '/v2/pages/{page_id}')
+    .replace(/^\/v2\/collections\/[^/]+/, '/v2/collections/{collection_id}');
+  return method + ' ' + p;
+}
+// [{ call: 'GET /v2/pages/{page_id}/dom', n: 3 }, ...] from a list of endpoints, in the order they were first called.
+function tally(list) {
+  const counts = new Map();
+  for (const c of list) counts.set(c, (counts.get(c) || 0) + 1);
+  return [...counts].map(([call, n]) => ({ call, n }));
+}
+// Adds two tallies (a read of Site health that continues an earlier one).
+function addTally(a, b) {
+  const counts = new Map();
+  for (const x of (a || []).concat(b || [])) if (x && x.call) counts.set(x.call, (counts.get(x.call) || 0) + (x.n || 0));
+  return [...counts].map(([call, n]) => ({ call, n }));
+}
+// Runs fn and answers { value, calls }: what fn returned and the Webflow API calls it made, counted by endpoint.
+// A record inside another one counts its calls for both.
+async function record(fn) {
+  const list = [];
+  const outer = recording.getStore();
+  try { return { value: await recording.run(list, fn), calls: tally(list) }; }
+  finally { if (outer) outer.push(...list); }
+}
+
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MAX_RETRIES = 3;
 const RETRY_BASE_MS = () => parseInt(process.env.WEBFLOW_RETRY_BASE_MS || '', 10) || 2000;
@@ -37,6 +71,8 @@ function callsLeft(token) {
 async function request(token, method, path, body, attempt, opts) {
   attempt = attempt || 0;
   opts = opts || {};
+  const rec = recording.getStore();
+  if (rec) rec.push(endpointOf(method, path));
   const res = await fetch(API_BASE() + path, {
     method,
     headers: { Authorization: 'Bearer ' + token, Accept: 'application/json', 'Content-Type': 'application/json' },
@@ -181,5 +217,5 @@ const createDraftItem = (token, collectionId, fieldData, cmsLocaleId) => call(to
 
 module.exports = {
   SCOPES, PANEL_ORIGIN, call, callsLeft, authorizeUrl, exchangeCode, isRevoked, authorizedBy, resolveIdToken, tokenStatus, listSites, getSite,
-  listPages, getPage, pageDom, updatePageSeo, listCollections, getCollection, createDraftItem
+  listPages, getPage, pageDom, updatePageSeo, listCollections, getCollection, createDraftItem, record, addTally, endpointOf
 };

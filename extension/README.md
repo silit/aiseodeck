@@ -1,5 +1,7 @@
 # AI SEO Deck: Designer Extension, source for review
 
+Version 2.1.0 of the panel. The version is `VERSION` at the top of `app.js`, and the panel shows "AI SEO Deck panel 2.1.0" at the foot of every screen, so the panel open in the Designer can be matched to this source. The section "This build" at the end of this file names the `bundle.zip` this ZIP was made from, with its SHA-256.
+
 This ZIP holds the Designer Extension exactly as it ships in `bundle.zip`: the same seven files, at the same paths, byte for byte, and this README. The extension has no build step. The files are written by hand and shipped as they are, so they are the source and the shipped code at once. Nothing is minified, transpiled or generated, which is why there are no source maps to provide.
 
 ## Files
@@ -19,7 +21,7 @@ There is no `package.json` and no lockfile, because the extension has no code de
 
 1. In our repository the files are in `extension/`: `webflow.json`, and the folder `public/` with `index.html`, `app.css` and `app.js`.
 2. From `extension/` we run `npx @webflow/webflow-cli extension bundle`.
-3. The CLI writes `bundle.zip` with `webflow.json`, the three files of `public/` at its root, and the folder `fonts/`. That file is uploaded with "Publish extension version" in the settings of the app.
+3. The CLI writes `bundle.zip` with `webflow.json`, the three files of `public/` at its root, and the folder `fonts/`. That file is uploaded in the settings of the app, and the same file is the version installed on the testing site.
 4. This review ZIP is made from the files inside that `bundle.zip`, plus this README (`node scripts/package-extension.js` in our repository, which also checks that the seven files are the same bytes as the source and that the bundle is under 5 MB).
 
 ## What the panel does
@@ -34,7 +36,18 @@ It shows, for the page open in the Designer, the keyword AI SEO Deck tracks for 
 
 ## What it does not do
 
-No other network request (the two font files are the panel's own), no third-party script, no cookie, no local or session storage, no timer, no keyboard shortcut, no `postMessage` and no `message` listener, no access to the document around the panel, no global variable, and no navigation of any frame. When it opens, the panel sets its size, listens for the page being changed in the Designer, reads the open page and asks the backend what is known about it. It writes nothing until the user presses Apply. When the user opens another page, an answer that arrives for the page before is dropped, and an Apply that was pressed finishes on the page it was pressed for.
+No other network request (the two font files are the panel's own), no third-party script, no cookie, no local or session storage, no timer, no keyboard shortcut, no `postMessage` and no `message` listener, no access to the document around the panel, no global variable, and no navigation of any frame. When it opens, the panel sets its size, listens for the page being changed in the Designer, reads the open page and asks the backend what is known about it. It writes nothing until the user presses Apply.
+
+## Suggestions and Apply stay with the page where they started
+
+`S.info` is the page shown now, and the panel replaces it when the user opens another page in the Designer. Work that is still on its way never reads it:
+
+- When "Write with AI" or "Apply to this page" is pressed, `target()` takes a frozen copy of that page: its site id, its page id, its path and name, and the Designer's page object. The work uses that copy until it is done.
+- A suggestion is asked for with that copy's page id. The backend's answer names the page it was written for (`pageId`), and the panel keeps the suggestion only when that is the page it asked about, under that page's id in `S.drafts`. The editor of a page shows the entry of that page and no other, so a suggestion that arrives after the user opened another page never reaches the other page's editor: it waits in the editor of its own page.
+- Apply sets the title and then the description on the page object of that copy (`setOnPage(t, ...)`): `t.page.setTitle`, then `t.page.setDescription`. Both writes go to the page Apply was pressed for, also when the user opens another page between them. The Designer's notification names that page.
+- The backend takes the page by the id the panel sends; a path that belongs to another page never moves the work to that page.
+
+`test/panel.js` in our repository runs the panel in a browser against the real backend and checks each of these: another page opened while a suggestion is written, another page opened between the two writes of an Apply, and an answer that names another page. The same test fails when the description is set through `S.info` instead of the copy, or when a late suggestion goes to the page shown when it arrives.
 
 ## Design and accessibility
 

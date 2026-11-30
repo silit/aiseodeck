@@ -9,7 +9,10 @@
 //   - bundle.zip holds exactly webflow.json, index.html, app.css and app.js at its root and the two font files
 //     and their license in fonts/, and nothing else,
 //   - each of them is the same bytes as the file in extension/ (so what was tested is what ships),
-//   - none of them carries a source map, the manifest is the one in the repository, and the bundle is under 5 MB.
+//   - none of them carries a source map, the manifest is the one in the repository, and the bundle is under 5 MB,
+//   - the version of the panel (VERSION at the top of app.js) is the one extension/README.md names.
+// The README inside review.zip ends with a section written here, "This build": the version, the size and SHA-256
+// of the bundle.zip the ZIP was made from, and the SHA-256 of each file, so the review files name the exact bundle.
 // It reads and writes ZIP files itself (stored entries and deflate), with no dependency and no other program.
 
 const fs = require('fs');
@@ -31,6 +34,18 @@ const SOURCES = {
 const MANIFEST = { name: 'AI SEO Deck', apiVersion: '2', size: 'comfortable', publicDir: 'public' };
 
 const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
+// The version of the panel: VERSION at the top of app.js. The panel shows it at the foot of every screen.
+const versionOf = (appJs) => { const m = String(appJs).match(/\bvar VERSION = '(\d+\.\d+\.\d+)';/); return m ? m[1] : null; };
+const grouped = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+// The section that closes the README inside review.zip: what this review ZIP was made from, exactly.
+function buildSection(version, bundle, sums, sizes) {
+  const lines = ['', '## This build', '',
+    `- Panel version: ${version}. It is \`VERSION\` at the top of \`app.js\`, and the panel shows "AI SEO Deck panel ${version}" at the foot of every screen.`,
+    `- \`bundle.zip\`: ${grouped(bundle.length)} bytes, SHA-256 \`${sha256(bundle)}\`. This review ZIP was made from the files inside that bundle; it is the bundle uploaded in the app's settings for review and installed on the testing site.`,
+    '- The seven files, the same bytes in `bundle.zip`, in this ZIP and in our repository:', ''];
+  for (const n of Object.keys(sums).sort()) lines.push(`  - \`${n}\`: ${grouped(sizes[n])} bytes, SHA-256 \`${sums[n]}\``);
+  return lines.join('\n') + '\n';
+}
 
 /* ---------- reading a ZIP ---------- */
 function readZip(buf) {
@@ -156,12 +171,18 @@ function main() {
     for (const p of problems) console.error('  - ' + p);
     process.exit(1);
   }
-  const readme = fs.readFileSync(path.join(EXT, 'README.md'));
+  const version = versionOf(sources['app.js']);
+  const readmeSrc = fs.readFileSync(path.join(EXT, 'README.md'), 'utf8');
+  if (!version) { console.error('app.js names no VERSION.'); process.exit(1); }
+  if (!readmeSrc.includes('Version ' + version)) { console.error('extension/README.md does not name the version of app.js (' + version + '). Change the README with the version.'); process.exit(1); }
+  const sizes = Object.fromEntries(files.map((f) => [f.name, f.data.length]));
+  const readme = Buffer.from(readmeSrc.replace(/\s*$/, '\n') + buildSection(version, bundle, sums, sizes), 'utf8');
   const review = writeZip(files.concat([{ name: 'README.md', data: readme }]));
   // read it back: what was written is what was meant
   const back = readZip(review);
   for (const f of files) if (!back.find((b) => b.name === f.name).data.equals(f.data)) { console.error('review.zip did not come out right: ' + f.name); process.exit(1); }
   fs.writeFileSync(reviewPath, review);
+  console.log('panel version ' + version);
   console.log('bundle.zip   ' + bundle.length + ' bytes   SHA-256 ' + sha256(bundle));
   console.log('review.zip   ' + review.length + ' bytes   SHA-256 ' + sha256(review));
   for (const n of Object.keys(sums).sort()) console.log('  ' + n.padEnd(40) + String(sources[n].length).padStart(6) + ' bytes   SHA-256 ' + sums[n] + '   (the same in bundle.zip, review.zip and extension/)');
@@ -169,4 +190,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { readZip, writeZip, checkBundle, crc32, SOURCES, MANIFEST, MAX_BUNDLE_BYTES };
+module.exports = { readZip, writeZip, checkBundle, crc32, versionOf, buildSection, SOURCES, MANIFEST, MAX_BUNDLE_BYTES };

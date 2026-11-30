@@ -343,6 +343,14 @@ const getJ = (k) => { const v = db.get(k); return v ? JSON.parse(v) : null; };
     const again = pk.readZip(pk.writeZip(good.files.concat([{ name: 'README.md', data: Buffer.from('# read me\n') }])));
     assert(good.problems.length === 0 && good.files.map((f) => f.name).join() === 'app.css,app.js,fonts/a.woff2,index.html,webflow.json' && good.sums['app.js'] === crypto.createHash('sha256').update(src['app.js']).digest('hex') && good.sums['fonts/a.woff2'] === crypto.createHash('sha256').update(src['fonts/a.woff2']).digest('hex'), 'a bundle that holds the files of the extension, byte for byte, passes: text files and a font file in a folder');
     assert(again.map((f) => f.name).join() === 'app.css,app.js,fonts/a.woff2,index.html,webflow.json,README.md' && again.every((f) => f.name === 'README.md' || f.data.equals(src[f.name])) && pk.writeZip(good.files).equals(pk.writeZip(good.files)), 'the review ZIP holds those same bytes and the README, and the same input gives the same file');
+    assert(pk.versionOf("var VERSION = '2.1.0';") === '2.1.0' && pk.versionOf('var x = 1;') === null, 'the version of the panel is read from app.js');
+    {
+      const sec = pk.buildSection('2.1.0', Buffer.from('zip'), { 'app.js': 'ab'.repeat(32) }, { 'app.js': 1234 });
+      assert(sec.includes('## This build') && sec.includes('Panel version: 2.1.0.') && sec.includes('SHA-256 `' + crypto.createHash('sha256').update('zip').digest('hex') + '`') && sec.includes('`app.js`: 1,234 bytes, SHA-256 `' + 'ab'.repeat(32) + '`'), 'the README of the review ZIP ends with the version, the size and SHA-256 of the bundle it was made from, and the SHA-256 of each file');
+      const fsx = require('fs'), px = require('path'), rootx = px.join(__dirname, '..');
+      const appVersion = pk.versionOf(fsx.readFileSync(px.join(rootx, 'extension/public/app.js'), 'utf8'));
+      assert(appVersion && fsx.readFileSync(px.join(rootx, 'extension/README.md'), 'utf8').includes('Version ' + appVersion + ' of the panel') && fsx.readFileSync(px.join(rootx, 'REVIEW.md'), 'utf8').includes(appVersion), 'the README of the review ZIP and the review notes name the version the panel has (' + appVersion + ')');
+    }
     const problemsOf = (o) => pk.checkBundle(zipOf(o), src).problems.join(' | ');
     assert(/app\.js in bundle\.zip is not the same bytes/.test(problemsOf(Object.assign({}, src, { 'app.js': Buffer.from('var a = 2;\n') }))), 'a file that differs from the source by one character is refused');
     assert(/not part of the extension: app\.js\.map/.test(problemsOf(Object.assign({}, src, { 'app.js.map': Buffer.from('{}') }))) && /holds a source map/.test(problemsOf(Object.assign({}, src, { 'app.js.map': Buffer.from('{}') }))), 'a source map in the bundle is refused');
@@ -594,10 +602,14 @@ const getJ = (k) => { const v = db.get(k); return v ? JSON.parse(v) : null; };
   r = await request(port, 'GET', '/app/site?id=siteA&tab=audit', { headers: { cookie } });
   assert(r.status === 200 && r.body.includes('Read my pages from Webflow') && r.body.includes('Nothing is changed in Webflow') && !r.body.includes('llms.txt'), 'before the first read, Site health offers to read the pages through Webflow');
   const domBefore = wfState.domCalls.length;
+  const pathsBefore = wfState.paths.length;
   r = await post('/app/site/audit', cookie, { id: 'siteA', back: kVen.id });
+  const readPaths = wfState.paths.slice(pathsBefore);
   let audit = getJ('audit:siteA');
   assert(audit && audit.source === 'webflow-data-api' && audit.pagesListed === 3 && audit.pagesChecked === 3 && audit.complete && audit.pages.length === 3 && r.headers.location.startsWith('/app/keyword?id=siteA&k=' + kVen.id), 'Site health reads the pages through the Webflow API and comes back to the keyword');
   assert(wfState.domCalls.slice(domBefore).sort().join() === 'p1,p2', 'the text of the static pages comes from GET /v2/pages/:page_id/dom; the utility page, the draft and the Collection template are not read');
+  assert(Array.isArray(audit.api) && audit.api.map((c) => c.call + ' x' + c.n).join(', ') === 'GET /v2/sites/{site_id} x1, GET /v2/sites/{site_id}/pages x1, GET /v2/pages/{page_id}/dom x2' && audit.api.reduce((a, c) => a + c.n, 0) === readPaths.length,
+    'the read keeps the Webflow API calls it made, counted by endpoint, and they are every request it sent to Webflow (kept: ' + JSON.stringify(audit.api) + '; sent: ' + readPaths.join(', ') + ')');
   let home = audit.pages.find((p) => p.path === '/');
   let about = audit.pages.find((p) => p.path === '/about');
   assert(home.pageId === 'p1' && home.issues.join() === 'title_length,desc_length,alt_missing' && home.score === 82 && home.h1[0] === 'Lumen Dental' && home.words > 300 && home.og.title && home.og.description && home.contentAt > 0, 'home page: a short title and description, and an image without alt text; its Open Graph values copy the SEO ones');
@@ -617,6 +629,7 @@ const getJ = (k) => { const v = db.get(k); return v ? JSON.parse(v) : null; };
   assert(r.body.includes('Veneers and smile design in Antalya | Lumen Dental') && r.body.includes('Q: Do UK visitors need a visa?') && r.body.includes('Apply to Webflow') && r.body.includes('value="colFaq"'), 'the fixes are written from the page, with the keyword, ready to apply');
   assert(r.body.includes('<span class="l">Now in Webflow</span><b>' + ABOUT_TITLE + '</b>') && r.body.includes('<span class="l">Suggested</span>') && /data-read-from-webflow>Read from Webflow just now\. <button/.test(r.body) && r.body.includes('name="seen_title" value="' + ABOUT_TITLE + '" form="applyform"'), 'what the page has in Webflow now stands apart from the suggestion, with the time it was read');
   assert(!r.body.includes('do_schema') && !/schema/i.test(r.body), 'no schema markup is offered or mentioned');
+  assert(r.body.includes("data-webflow-api>Written from this page as Webflow's API returned it just now: <code>GET /v2/pages/{page_id}</code> (1 request) and <code>GET /v2/pages/{page_id}/dom</code> (1 request).</p>"), 'the fixes say what they were written from: the page as these Webflow API calls returned it, and when');
   {
     // the fix plan can read its page from Webflow again, and comes back to the keyword
     assert(r.body.includes('<button class="wfbtn" type="submit" form="kwrefresh">Refresh from Webflow</button>') && r.body.includes('<form id="kwrefresh" method="post" action="/app/fix/refresh" hidden>'), 'the fix plan has a Refresh from Webflow button next to the values it shows');
@@ -651,6 +664,7 @@ const getJ = (k) => { const v = db.get(k); return v ? JSON.parse(v) : null; };
   assert(wfState.items.length === 3 && wfState.items[2].fieldData.name === 'Dental implants in Antalya | Lumen Dental' && wfState.items[2].fieldData.answer.includes('<h3>How long do implants take?</h3>') && wfState.items[2].isDraft, 'the new page lands in the CMS as a draft');
   r = await request(port, 'GET', '/app/site?id=siteA&tab=audit', { headers: { cookie } });
   assert(r.status === 200 && /data-read-from-webflow>3 pages of 3\. Read from Webflow just now\./.test(r.body) && r.body.includes('>Refresh from Webflow</button>') && r.body.includes('The published site is not requested') && !r.body.includes('Download llms.txt') && !r.body.includes('User-agent:'), 'Site health says where its data comes from and when it was read, and offers a refresh');
+  assert(r.body.includes("data-webflow-api>The last read of your pages made these calls to Webflow's API and no other request: <code>GET /v2/sites/{site_id}</code> (1 request), <code>GET /v2/sites/{site_id}/pages</code> (1 request) and <code>GET /v2/pages/{page_id}/dom</code> (2 requests).</p>"), 'Site health names the Webflow API calls of its last read, counted');
   assert(r.body.includes('>Title length</span>') && r.body.includes('>Alt text</span>') && r.body.includes('Collection template') && r.body.includes('/app/fix?id=siteA&page=%2Fabout') && !r.body.includes('/app/fix?id=siteA&page=%2Fblog'), 'the findings of each page are listed; a Collection template has no Fix button');
   r = await request(port, 'GET', '/app/llms?id=siteA', { headers: { cookie } });
   assert(r.status === 404, 'the llms.txt download is gone');
@@ -678,6 +692,7 @@ const getJ = (k) => { const v = db.get(k); return v ? JSON.parse(v) : null; };
   r = await post('/app/fix/suggest', cookie, { id: 'siteA', path: '/', what: 'meta' });
   r = await request(port, 'GET', '/app/fix?id=siteA&page=%2F', { headers: { cookie } });
   assert(r.body.includes('New title (suggested by AI, change what you like)') && r.body.includes('value="Veneers and smile design in Antalya | Lumen Dental"') && r.body.includes('name="seen_title" value="Lumen Dental Antalya"'), 'an AI suggestion is labelled as one and stays apart from what Webflow has');
+  assert(r.body.includes("data-webflow-api>Suggestion written from this page as Webflow's API returned it just now: <code>GET /v2/pages/{page_id}</code> (1 request) and <code>GET /v2/pages/{page_id}/dom</code> (1 request).</p>"), 'and it says what it was written from: the page as these Webflow API calls returned it');
   {
     const before = wfState.pageUpdates.length;
     const HOME_TITLE = 'Lumen Dental | Veneers and implants in Antalya';
@@ -842,6 +857,17 @@ const getJ = (k) => { const v = db.get(k); return v ? JSON.parse(v) : null; };
   const panelSug = JSON.parse(r.body);
   assert(panelSug.ok && /Lumen Dental/.test(panelSug.meta.title) && panelSug.meta.description.length > 40, 'the panel writes a title and description from the page');
   assert(panelSug.readAt > Date.now() - 60000 && wfState.domCalls[wfState.domCalls.length - 1] === 'p2', 'and the text it writes from is the page as the Webflow API returns it, read at that moment');
+  assert(panelSug.pageId === 'p2' && JSON.stringify(panelSug.api) === JSON.stringify([{ call: 'GET /v2/pages/{page_id}', n: 1 }, { call: 'GET /v2/pages/{page_id}/dom', n: 1 }]), 'the answer names the page it was written for and the Webflow API calls it was written from (' + JSON.stringify(panelSug.api) + ')');
+  {
+    // the Designer names the page by its id: a path that belongs to another page never moves the work to that page
+    const domAt = wfState.domCalls.length;
+    r = await ext('suggest', { siteId: 'siteA', idToken: 'idt:siteA', pageId: 'p2', path: '/', what: 'meta' });
+    assert(JSON.parse(r.body).pageId === 'p2' && wfState.domCalls.slice(domAt).join() === 'p2', 'a suggestion is written from the page whose id the panel sends, whatever path comes with it');
+    r = await ext('context', { siteId: 'siteA', idToken: 'idt:siteA', pageId: 'p2', path: '/' });
+    assert(JSON.parse(r.body).page.path === '/about' && JSON.parse(r.body).page.pageId === 'p2', 'and the page the panel is told about is that page too');
+    r = await ext('context', { siteId: 'siteA', idToken: 'idt:siteA', pageId: 'pUnknown', path: '/about' });
+    assert(JSON.parse(r.body).page.audited === false && JSON.parse(r.body).page.issues.length === 0, 'a page id Site health has not read gets no findings of another page that has the same path');
+  }
   r = await ext('faq', { siteId: 'siteA', idToken: 'idt:siteA', pageId: 'p2', path: '/about', keywordId: kVen.id, faq: [{ q: 'How long do veneers last?', a: 'Usually 10 to 15 years.' }, { q: 'Do UK visitors need a visa?', a: 'Most do not for a short stay.' }] });
   assert(r.status === 404 && !wfState.paths.some((x) => /schema/.test(x)), 'the panel route that wrote FAQ schema is gone');
   wfState.pages.siteB = [{ id: 'pB', title: 'B', slug: 'b', publishedPath: '/b', seo: { title: 'A page of another site', description: '' }, openGraph: {} }];
@@ -860,6 +886,14 @@ const getJ = (k) => { const v = db.get(k); return v ? JSON.parse(v) : null; };
   }
   r = await request(port, 'GET', '/ext/context', { headers: { origin: PANEL } });
   assert(r.status === 405, 'the panel routes take POST only');
+  {
+    process.env.VERCEL_GIT_COMMIT_SHA = '0123456789abcdef0123456789abcdef01234567';
+    r = await request(port, 'GET', '/version');
+    const v = JSON.parse(r.body);
+    delete process.env.VERCEL_GIT_COMMIT_SHA;
+    const r2 = await request(port, 'GET', '/version');
+    assert(r.status === 200 && v.commit === '0123456789abcdef0123456789abcdef01234567' && v.source === 'https://github.com/silit/aiseodeck/tree/0123456789abcdef0123456789abcdef01234567' && JSON.parse(r2.body).commit === null, '/version names the commit of the public repository that is deployed, and where to read it');
+  }
 
   console.log('free plan limits on fixes');
   const u2 = getJ('user:user_1'); u2.plan = 'free'; db.set('user:user_1', JSON.stringify(u2));

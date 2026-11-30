@@ -63,7 +63,7 @@
       "destination": "/api/index?path=ext/:rest*"
     },
     {
-      "source": "/:p(auth|callback|login|logout|health)",
+      "source": "/:p(auth|callback|login|logout|health|version)",
       "destination": "/api/index?path=:p"
     }
   ],

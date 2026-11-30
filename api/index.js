@@ -33,6 +33,8 @@ const ENV = () => ({
   appUrl: (process.env.APP_URL || '').replace(/\/+$/, ''),
   cronSecret: process.env.CRON_SECRET || ''
 });
+// The public repository of this app; /version names the commit of it that is deployed.
+const REPO_URL = 'https://github.com/silit/aiseodeck';
 const SESSION_TTL = 30 * 86400;
 const COOKIE = 'ad_session';
 
@@ -770,12 +772,17 @@ async function handleKeywordTarget(req, res, user) {
 
 // What a page says, read from Webflow now, for the writer and for the "Now" side of a fix: its SEO settings
 // (GET /v2/pages/:page_id) and its text (GET /v2/pages/:page_id/dom). The page has to belong to the site.
+// `api` lists the Webflow API calls this read made, counted by endpoint; a suggestion keeps it, to say what it was
+// written from.
 async function pageForWriting(token, site, row) {
-  const meta = await wf.getPage(token, row.pageId);
-  if (!meta || !meta.id || meta.siteId !== site.id) throw Object.assign(new Error('This page is not part of this site.'), { status: 404 });
-  const content = await health.readContent(token, row.pageId);
+  const { value: read, calls } = await wf.record(async () => {
+    const meta = await wf.getPage(token, row.pageId);
+    if (!meta || !meta.id || meta.siteId !== site.id) throw Object.assign(new Error('This page is not part of this site.'), { status: 404 });
+    return { meta, content: await health.readContent(token, row.pageId) };
+  });
+  const { meta, content } = read;
   const seo = meta.seo || {};
-  return { path: row.path, pageId: String(meta.id), meta, content, title: String(seo.title || '').trim(), description: String(seo.description || '').trim(), h1: content.h1, text: content.text, lang: (site.locale && site.locale.tag) || '', readAt: content.readAt };
+  return { path: row.path, pageId: String(meta.id), meta, content, title: String(seo.title || '').trim(), description: String(seo.description || '').trim(), h1: content.h1, text: content.text, lang: (site.locale && site.locale.tag) || '', readAt: content.readAt, api: calls };
 }
 // Keeps what was just read from Webflow in the page's row of Site health, so every screen shows the same values.
 async function keepRow(site, audit, row, page) {
@@ -818,23 +825,24 @@ async function handleKeywordPlan(req, res, user) {
   if (!token) return back('The Webflow connection for this site is missing. Connect again.');
   const target = targetFor(k, audit);
   const draft = { at: Date.now() };
-  // what the page says comes from Webflow, read now
+  if (target && !target.pageId) return back('Choose a static page for this keyword first.');
+  // what the page says comes from Webflow, read now; the Webflow API calls of this read are kept with the draft
   let page = null;
   let source = '';
   try {
-    if (!target) {
-      // a new page is drafted from what the site already says: the home page and up to three more pages
-      const rows = (audit.pages || []).filter((p) => p.pageId && !p.template);
-      const pick = rows.filter((p) => p.path === '/').concat(rows.filter((p) => p.path !== '/').slice(0, 3));
-      for (const p of pick) {
-        try { source += '\n' + (await health.readContent(token, p.pageId, 300)).text.slice(0, 2500); }
-        catch (e) { if (wf.isRevoked(e)) throw e; }
-      }
-      if (source.trim().length < 200) return back('Your pages have too little text to draft from. Add content first.');
-    } else {
-      if (!target.pageId) return back('Choose a static page for this keyword first.');
-      page = await pageForWriting(token, site, target.row);
-    }
+    const read = await wf.record(async () => {
+      if (!target) {
+        // a new page is drafted from what the site already says: the home page and up to three more pages
+        const rows = (audit.pages || []).filter((p) => p.pageId && !p.template);
+        const pick = rows.filter((p) => p.path === '/').concat(rows.filter((p) => p.path !== '/').slice(0, 3));
+        for (const p of pick) {
+          try { source += '\n' + (await health.readContent(token, p.pageId, 300)).text.slice(0, 2500); }
+          catch (e) { if (wf.isRevoked(e)) throw e; }
+        }
+      } else page = await pageForWriting(token, site, target.row);
+    });
+    draft.from = { api: read.calls, readAt: Date.now() };
+    if (!target && source.trim().length < 200) return back('Your pages have too little text to draft from. Add content first.');
   } catch (e) { return webflowFailed(res, user, site, e, kwUrl(site, k), 'Webflow could not be read: '); }
   try {
     if (!page) draft.newPage = await fixes.suggestNewPage(site.project, k.text, k.questions, source);
@@ -993,9 +1001,15 @@ async function extAuth(b) {
   return { site, owner, token, who };
 }
 const extPath = (b) => { let p = String(b.path || '').trim().replace(/[?#].*$/, ''); if (!p.startsWith('/')) p = '/' + p; p = p.replace(/\/+$/, ''); return !p || p === '/index' ? '/' : p; };
+const PAGE_ID_RE = /^[A-Za-z0-9_-]{2,64}$/;
+// The row of Site health for the page the panel names. The Designer names the page by its id, and the id decides:
+// when it is given, only the row of that page is taken, never another page's row that has the same path. The path
+// is used only when no id is sent.
 function extRow(audit, b) {
   const pages = (audit && audit.pages) || [];
-  return (b.pageId && pages.find((p) => p.pageId === String(b.pageId))) || pages.find((p) => p.path === extPath(b)) || null;
+  const id = typeof b.pageId === 'string' && PAGE_ID_RE.test(b.pageId) ? b.pageId : '';
+  if (id) return pages.find((p) => p.pageId === id) || null;
+  return pages.find((p) => p.path === extPath(b)) || null;
 }
 function pageKeywords(site, audit, path) {
   return (site.keywords || []).filter((k) => { const t = targetFor(k, audit); return t ? t.path === path : k.page === path; });
@@ -1050,14 +1064,17 @@ async function extSuggest(a, b) {
   if (!(await store.rateOk('suggest:' + owner.id, 20, 3600))) return { status: 429, error: 'That is a lot of suggestions for one hour. Try again later.' };
   const audit = await store.getAudit(site.id);
   const row = extRow(audit, b);
-  const pageId = String((row && row.pageId) || b.pageId || '');
-  if (!/^[A-Za-z0-9_-]{2,64}$/.test(pageId)) return { status: 400, error: 'This page cannot be read from here.' };
-  // the page's text comes from Webflow (the Pages API), and the page has to belong to this site
+  // the page the suggestion is for is the one the panel names by its id
+  const pageId = typeof b.pageId === 'string' && b.pageId ? b.pageId : String((row && row.pageId) || '');
+  if (!PAGE_ID_RE.test(pageId)) return { status: 400, error: 'This page cannot be read from here.' };
+  // the page's settings and text come from Webflow (the Pages API), and the page has to belong to this site
   let page;
   try { page = await pageForWriting(token, site, { pageId, path: row ? row.path : extPath(b) }); }
   catch (e) { return { status: e && e.status === 404 ? 404 : 502, error: e && e.status === 404 ? 'This page is not part of this site.' : 'Webflow could not be read. Try again in a minute.' }; }
   const k = (site.keywords || []).find((x) => x.id === String(b.keywordId || '')) || pageKeywords(site, audit, page.path)[0] || null;
-  try { return { ok: true, meta: await fixes.suggestMeta(site.project, page, k ? k.text : undefined), keyword: k ? k.text : null, readAt: page.readAt }; }
+  // The answer names the page it was written for and the Webflow API calls it was written from. The panel keeps a
+  // suggestion only for the page it asked about.
+  try { return { ok: true, pageId: page.pageId, meta: await fixes.suggestMeta(site.project, page, k ? k.text : undefined), keyword: k ? k.text : null, readAt: page.readAt, api: page.api }; }
   catch (e) { return { error: 'No suggestion this time. ' + alerts.publicText(e, alerts.WRITING_TEXT) }; }
 }
 
@@ -1245,6 +1262,9 @@ async function handleFixSuggest(req, res, user) {
   catch (e) { return webflowFailed(res, user, site, e, back, 'Webflow could not be read: '); }
   const key = draftKey(row.path);
   const draft = (await store.getDraft(site.id, key)) || {};
+  // what the suggestion is written from: the page as these Webflow API calls returned it, at that moment
+  const from = { api: page.api, readAt: page.readAt };
+  if (b.what === 'faq') draft.faqFrom = from; else draft.metaFrom = from;
   try {
     if (b.what === 'faq') {
       const qs = (site.keywords || []).flatMap((k) => k.questions || []);
@@ -1319,6 +1339,8 @@ async function handleFixFaq(req, res, user) {
   const pairs = parseFaq(b.faq);
   const key = draftKey(row.path);
   const draft = (await store.getDraft(site.id, key)) || {};
+  // answers changed by the user are no longer only what the AI wrote from the page
+  if (JSON.stringify(pairs) !== JSON.stringify(draft.faq || [])) delete draft.faqFrom;
   draft.faq = pairs;
   await store.saveDraft(site.id, key, draft);
   if (b.action !== 'cms') return redirect(res, back + '&' + noticeQuery(user, pairs.length ? `${pairs.length} questions saved. Add them to your CMS as drafts, or copy them into the page in Webflow.` : 'No questions found. Use lines starting with Q: and A:.'));
@@ -1549,6 +1571,12 @@ module.exports = async function handler(req, res) {
   const method = (req.method || 'GET').toUpperCase();
   try {
     if (path === '/health') return send(res, 200, 'ok', { 'Content-Type': 'text/plain' });
+    // What runs here: the commit of the public repository this deployment was built from, so the code that answers
+    // a request can be read at that commit.
+    if (path === '/version') {
+      const sha = /^[0-9a-f]{7,40}$/.test(String(process.env.VERCEL_GIT_COMMIT_SHA || '')) ? process.env.VERCEL_GIT_COMMIT_SHA : null;
+      return json(res, 200, { app: 'AI SEO Deck', commit: sha, source: REPO_URL + (sha ? '/tree/' + sha : ''), environment: process.env.VERCEL_ENV || null });
+    }
     if (path === '/auth') return await handleAuth(req, res);
     if (path === '/callback') return await handleCallback(req, res);
     if (path === '/login' && method === 'POST') return await handleLoginPost(req, res);

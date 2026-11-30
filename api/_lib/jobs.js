@@ -369,12 +369,18 @@ async function runAudit(site, user, budgetMs, opts) {
   const limits = limitsFor(user);
   const token = store.tokenForSite(user, site);
   if (!token) throw new Error('The Webflow connection for this site is missing. Connect again.');
-  const meta = await wf.getSite(token, site.id);
-  const pages = await wf.listPages(token, site.id, 500);
   const before = opts && opts.resume ? await store.getAudit(site.id) : null;
   const resume = before && before.source === 'webflow-data-api' && !before.complete && Date.now() - (before.readAt || 0) < 6 * 3600000 ? before : null;
-  const fresh = Object.assign({}, site, meta && meta.id ? { url: store.primaryUrl(meta) || site.url, locale: store.localeOf(meta) } : {});
-  const audit = await health.auditSite(token, fresh, pages, { maxPages: limits.auditPages, budgetMs: budgetMs || 35000, resume });
+  // Every Webflow API call of this read is counted by endpoint and kept with the result (audit.api), so Site health
+  // can say exactly what it read. A read that continues an earlier one adds its calls to that one's.
+  let meta = null;
+  const { value: audit, calls } = await wf.record(async () => {
+    meta = await wf.getSite(token, site.id);
+    const pages = await wf.listPages(token, site.id, 500);
+    const fresh = Object.assign({}, site, meta && meta.id ? { url: store.primaryUrl(meta) || site.url, locale: store.localeOf(meta) } : {});
+    return health.auditSite(token, fresh, pages, { maxPages: limits.auditPages, budgetMs: budgetMs || 35000, resume });
+  });
+  audit.api = wf.addTally(resume && resume.api, calls);
   await store.saveAudit(site.id, audit);
   const issues = audit.pages.reduce((a, p) => a + (p.issues || []).length, 0);
   await store.updateSite(site.id, (s) => { s.audit = { at: audit.at, readAt: audit.readAt, score: audit.score, issues, pages: audit.pagesChecked, complete: audit.complete }; if (meta && meta.id) store.refreshMeta(s, meta); });
