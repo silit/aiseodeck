@@ -120,6 +120,7 @@ const cookiesFrom = (res) => (res.headers['set-cookie'] || []).map((c) => c.spli
   const calls = [];
   const others = [];
   let tamper = null; // a test may change what the app answered before the panel gets it
+  let tamperSuggest = null; // the same for the answer to a suggestion
   let hold = null; // a test may keep one request waiting: (path, body) => a promise, or nothing
   const held = [];
   await context.route(APP + '/**', async (route) => {
@@ -132,6 +133,7 @@ const cookiesFrom = (res) => (res.headers['set-cookie'] || []).map((c) => c.spli
     const res = await route.fetch({ url: 'http://127.0.0.1:' + appPort + u.pathname + u.search });
     calls.push({ method: req.method(), path: u.pathname, origin: req.headers().origin || '', body, status: res.status() });
     if (tamper && u.pathname === '/ext/context') { const j = await res.json(); tamper(j); return route.fulfill({ response: res, json: j }); }
+    if (tamperSuggest && u.pathname === '/ext/suggest') { const j = await res.json(); tamperSuggest(j); return route.fulfill({ response: res, json: j }); }
     await route.fulfill({ response: res });
   });
   // anything else the panel asks for is a finding of its own
@@ -148,7 +150,7 @@ const cookiesFrom = (res) => (res.headers['set-cookie'] || []).map((c) => c.spli
   await context.addInitScript((pages) => {
     // what the window has before the panel's script runs, to see afterwards what the script added to it
     window.__before = Object.getOwnPropertyNames(window);
-    const st = (window.__wf = { siteId: 'siteA', pageId: 'p1', pages, sets: [], notes: [], sizes: [], sub: null, tokens: 0, refuse: false, refuseDescription: false, gate: null, noPage: false });
+    const st = (window.__wf = { siteId: 'siteA', pageId: 'p1', pages, sets: [], notes: [], sizes: [], sub: null, tokens: 0, refuse: false, refuseDescription: false, gate: null, gateAfterTitle: null, noPage: false });
     const pageObj = (id) => {
       const p = st.pages[id];
       return {
@@ -156,7 +158,9 @@ const cookiesFrom = (res) => (res.headers['set-cookie'] || []).map((c) => c.spli
         getName: async () => p.name, isHomepage: async () => !!p.home, getPublishPath: async () => p.path, getSlug: async () => p.slug,
         getTitle: async () => p.title, getDescription: async () => p.description, getCollectionId: async () => p.collectionId || null,
         // st.gate: a promise the Designer waits for before it takes the title (a slow Designer)
-        setTitle: async (t) => { if (st.refuse) throw new Error('Not in Design mode'); if (st.gate) await st.gate; p.title = t; st.sets.push(['title', id, t]); await window.__designerSaved(id, 'title', t); },
+        // st.gateAfterTitle: a promise the Designer waits for after it has taken the title, before it answers (the
+        // moment between the two writes of an Apply)
+        setTitle: async (t) => { if (st.refuse) throw new Error('Not in Design mode'); if (st.gate) await st.gate; p.title = t; st.sets.push(['title', id, t]); await window.__designerSaved(id, 'title', t); if (st.gateAfterTitle) await st.gateAfterTitle; },
         setDescription: async (d) => { if (st.refuse || st.refuseDescription) throw new Error('Not in Design mode'); p.description = d; st.sets.push(['description', id, d]); await window.__designerSaved(id, 'description', d); }
       };
     };
@@ -235,6 +239,10 @@ const cookiesFrom = (res) => (res.headers['set-cookie'] || []).map((c) => c.spli
   assert(await wf(() => window.__wf.sets.length === 0 && window.__wf.sub && window.__wf.sub.name === 'currentpage'), 'nothing is changed on load, and the panel follows the page that is open');
   assert(await noOverflow(), 'nothing runs out of the 320 pixel panel');
   assert((await unnamed()).length === 0, 'every control has a name a screen reader can say');
+  {
+    const version = require('../scripts/package-extension').versionOf(fs.readFileSync(path.join(panelDir, 'app.js'), 'utf8'));
+    assert(version && (await text('.ver')) === 'AI SEO Deck panel ' + version, 'the foot of the panel shows its version, the one the review ZIP names (' + version + ')');
+  }
 
   console.log('writing a title and description');
   await page.locator('ul.fixes li button', { hasText: 'Fix' }).first().click();
@@ -388,6 +396,93 @@ const cookiesFrom = (res) => (res.headers['set-cookie'] || []).map((c) => c.spli
       'a suggestion that arrives after the user went back to the page does not pull the editor open: it waits in the editor, labelled, with the buttons free again');
     await page.locator('.bar .back').click();
     await page.waitForSelector('ul.fixes');
+
+    // From here a suggestion names the page it was written for, so each page's suggestion can be told apart.
+    tamperSuggest = (j) => { if (j.ok) j.meta = { title: 'Suggested title for page ' + j.pageId, description: 'Suggested description for page ' + j.pageId + ', written from that page as the Webflow API returned it.' }; };
+    const anyFix = () => page.locator('ul.fixes li button', { hasText: /^(Edit|Fix|Write)$/ }).first();
+
+    // 5. A suggestion is still being written when the user opens another page and its editor. The suggestion must
+    //    never reach the editor of the page open now; it is kept for the page it was asked for.
+    await switchTo('p2');
+    await anyFix().click();
+    await page.waitForSelector('#mt');
+    let free5;
+    const gate5 = new Promise((r) => { free5 = r; });
+    hold = (pathname, body) => (pathname === '/ext/suggest' && body && body.pageId === 'p2' ? gate5 : null);
+    const sugBefore5 = calls.filter((c) => c.path === '/ext/suggest').length;
+    await page.locator('button', { hasText: /^Write (with AI|again)$/ }).click();
+    for (let i = 0; i < 100 && !held.includes('/ext/suggest p2'); i++) await new Promise((r) => setTimeout(r, 20));
+    await switchTo('p1');
+    await anyFix().click();
+    await page.waitForSelector('#mt');
+    const p1Fields = [await page.inputValue('#mt'), await page.inputValue('#md')];
+    free5();
+    for (let i = 0; i < 150 && calls.filter((c) => c.path === '/ext/suggest').length === sugBefore5; i++) await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, 250));
+    hold = null;
+    const p1After = [await page.inputValue('#mt'), await page.inputValue('#md')];
+    const sug5 = calls.filter((c) => c.path === '/ext/suggest').pop();
+    assert(held.includes('/ext/suggest p2') && sug5.body.pageId === 'p2' && (await text('.bar .path')) === '/' && p1After.join('|') === p1Fields.join('|') && !/page p2/.test(p1After.join(' ')) && (await page.locator('.tag:visible').count()) === 0 && (await page.locator('.msg.ok').count()) === 0,
+      'a suggestion that arrives after the user opened another page never reaches that page\'s editor: its fields keep their own text (' + p1After[0] + ')');
+    await page.locator('.bar .back').click();
+    await page.waitForSelector('ul.fixes');
+    await switchTo('p2');
+    await anyFix().click();
+    await page.waitForSelector('#mt');
+    assert((await page.inputValue('#mt')) === 'Suggested title for page p2' && (await page.inputValue('#md')).startsWith('Suggested description for page p2') && (await page.locator('.tag:visible').count()) === 2 && /^Written by AI .* It is a suggestion: nothing is changed until you press Apply\.$/.test(await text('.msg.ok')),
+      'and it waits, labelled as written by AI, in the editor of the page it was asked for');
+    assert((await wf(() => window.__wf.sets.filter((x) => x[1] === 'p2').length)) === 0, 'waiting there, it has set nothing on any page');
+    await page.locator('.bar .back').click();
+    await page.waitForSelector('ul.fixes');
+
+    // 6. The user opens another page between the two writes of an Apply: the Designer has taken the title and not
+    //    yet the description. Both values still go to the page Apply was pressed for, and the page open now is untouched.
+    await switchTo('p3');
+    await anyFix().click();
+    await page.waitForSelector('#mt');
+    await page.locator('#mt').fill('Dental services in Antalya | Lumen Dental, step by step');
+    await page.locator('#md').fill('Implants, crowns, whitening and smile design at Lumen Dental in Antalya, each planned with a digital scan first.');
+    const p2Before = await wf(() => ({ title: window.__wf.pages.p2.title, description: window.__wf.pages.p2.description }));
+    const sets6 = await wf(() => window.__wf.sets.length);
+    const applied6 = calls.filter((c) => c.path === '/ext/applied').length;
+    // the Designer takes the title and is slow to answer: the panel is between its two writes
+    await wf(() => { window.__wf.gateAfterTitle = new Promise((r) => { window.__wf.answerTitle = r; }); });
+    await page.locator('button', { hasText: 'Apply to this page' }).click();
+    await page.waitForFunction((n) => window.__wf.sets.length === n + 1, sets6);
+    await switchTo('p2');
+    await wf(() => { window.__wf.gateAfterTitle = null; window.__wf.answerTitle(); });
+    for (let i = 0; i < 150 && calls.filter((c) => c.path === '/ext/applied').length === applied6; i++) await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, 200));
+    const done6 = (await wf(() => window.__wf.sets)).slice(sets6);
+    const p2After = await wf(() => ({ title: window.__wf.pages.p2.title, description: window.__wf.pages.p2.description }));
+    assert(done6.length === 2 && done6[0].join('|') === 'title|p3|Dental services in Antalya | Lumen Dental, step by step' && done6[1][0] === 'description' && done6[1][1] === 'p3' && done6[1][2].startsWith('Implants, crowns') && JSON.stringify(p2After) === JSON.stringify(p2Before),
+      'when another page is opened between the two writes, the description still goes to the page Apply was pressed for, and the page open now is not changed (set: ' + done6.map((x) => x[0] + ' on ' + x[1]).join(', ') + ')');
+    const note6 = (await wf(() => window.__wf.notes)).pop();
+    const applied6Call = calls.filter((c) => c.path === '/ext/applied').pop();
+    assert(applied6Call.body.pageId === 'p3' && applied6Call.body.path === '/services' && note6 && note6.type === 'Success' && note6.message === 'Title and description set on Services (/services). Publish the site to make them live.' && (await text('.here .nm')) === 'About' && (await page.locator('#mt').count()) === 0,
+      "the app is told about that page, the Designer's notification names it, and the page open now stays on screen");
+    assert(getJ('audit:siteA').pages.find((x) => x.path === '/services').description.startsWith('Implants, crowns') && getJ('audit:siteA').pages.find((x) => x.path === '/about').description === p2Before.description,
+      'in Webflow the two values are on that page, and the page open now kept its own');
+
+    // 7. An answer that says it was written for another page is not put into the editor, and is kept for no page.
+    await switchTo('p1');
+    await anyFix().click();
+    await page.waitForSelector('#mt');
+    const p1Now = [await page.inputValue('#mt'), await page.inputValue('#md')];
+    tamperSuggest = (j) => { if (j.ok) { j.pageId = 'p3'; j.meta = { title: 'Written for another page', description: 'This answer names another page and must not be shown in this editor at all.' }; } };
+    await page.locator('button', { hasText: /^Write (with AI|again)$/ }).click();
+    await page.waitForFunction(() => document.querySelector('.msg.err'));
+    tamperSuggest = null;
+    assert((await text('.msg.err')) === 'The answer was not about this page, so it is not shown. Try again.' && [await page.inputValue('#mt'), await page.inputValue('#md')].join('|') === p1Now.join('|') && (await page.locator('.tag:visible').count()) === 0,
+      'an answer that names another page is not shown in the editor');
+    await page.locator('.bar .back').click();
+    await page.waitForSelector('ul.fixes');
+    await switchTo('p3');
+    await anyFix().click();
+    await page.waitForSelector('#mt');
+    assert(!/another page/.test((await page.inputValue('#mt')) + (await page.inputValue('#md'))) && (await page.locator('.tag:visible').count()) === 0, 'nor in the editor of the page it names');
+    await page.locator('.bar .back').click();
+    await page.waitForSelector('ul.fixes');
   }
 
   console.log('a site with more than one language');
@@ -464,7 +559,7 @@ const cookiesFrom = (res) => (res.headers['set-cookie'] || []).map((c) => c.spli
       await switchTo('p1'); bad += await audit(theme + ' page');
       await page.locator('ul.fixes li button', { hasText: 'Edit' }).click(); await page.waitForSelector('#mt');
       await page.locator('#mt').fill('Lumen'); bad += await audit(theme + ' editor');
-      await page.locator('button', { hasText: 'Write with AI' }).click(); await page.waitForFunction(() => document.querySelector('.msg.ok'));
+      await page.locator('button', { hasText: /^Write (with AI|again)$/ }).click(); await page.waitForFunction(() => document.querySelector('.msg.ok') && !document.querySelector('button[disabled]'));
       bad += await audit(theme + ' suggestion');
       await shot('12-' + theme + '-editor');
       await page.locator('.bar .back').click(); await page.waitForSelector('ul.fixes');
@@ -501,7 +596,7 @@ const cookiesFrom = (res) => (res.headers['set-cookie'] || []).map((c) => c.spli
   await page.locator('ul.fixes li button', { hasText: 'Edit' }).click();
   await page.waitForSelector('#mt');
   await shot('09-free');
-  assert(await page.locator('button', { hasText: 'Apply to this page' }).isDisabled() && (await page.locator('.foot .note a').getAttribute('href')) === APP + '/app/settings#plan' && (await text('.foot .note')) === 'Applying is part of the paid plans. Copy the text into the page settings in Webflow, or see the plans.' && !(await page.locator('button', { hasText: 'Write with AI' }).isDisabled()) && (await lowContrast()).length === 0, 'Apply is off and the reason stands under it, writing still works, and the plans are one click away');
+  assert(await page.locator('button', { hasText: 'Apply to this page' }).isDisabled() && (await page.locator('.foot .note a').getAttribute('href')) === APP + '/app/settings#plan' && (await text('.foot .note')) === 'Applying is part of the paid plans. Copy the text into the page settings in Webflow, or see the plans.' && !(await page.locator('button', { hasText: /^Write (with AI|again)$/ }).isDisabled()) && (await lowContrast()).length === 0, 'Apply is off and the reason stands under it, writing still works, and the plans are one click away');
   await wf(() => { window.__wf.siteId = 'siteNotConnected'; window.__wf.sub.cb(); });
   await page.waitForFunction(() => /Connect this site/.test(document.body.textContent));
   await shot('10-connect');

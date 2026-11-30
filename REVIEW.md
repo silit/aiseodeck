@@ -1,58 +1,85 @@
 # AI SEO Deck: review notes for the resubmission
 
-Reply to the review of 23 November 2026 (ticket #1221544). The notes field of the submission form takes 5,000 characters, so the form carries a summary of this file and links here for the detail and the evidence. Everything in this file describes the build that is live at aiseodeck.silitlabs.com since 24 November 2026 (the branch `main`).
+Reply to the review of 30 November 2026 (ticket #1225904). The notes field of the submission form takes 5,000 characters, so the form carries a summary of this file and links here for the detail and the evidence. Everything in this file describes the build that is live at aiseodeck.silitlabs.com and version 2.1.0 of the Designer panel. `https://aiseodeck.silitlabs.com/version` names the commit of this public repository that is deployed, so the backend code that answers a request can be read at that commit.
 
-Status: **SUBMITTED FOR REVIEW on 25 November 2026** (Webflow ticket #1225904, reference ID `c9a4039e-4b94-4ad1-81a1-10cc77f4c3a8`). All five findings are addressed. The build is in production (the AI Visibility Report runs from its own project since 24 November). The end-to-end run on the live app with the published test site passed on 24 November. App Review Preflight ran on the final bundle and review ZIP. The demo video and the screenshots show this build. The submission is filed as an App Update of the kind "App functionality, permissions, or bundle": the form knows the client ID of the app from the first submission and takes it as an update.
+Status: ⟦TO FILL: status, dates, bundle upload, Preflight receipt⟧
 
-## The app
+## What the review of 30 November read, and why it was not this build
 
-- **Type:** Hybrid. A Data Client (OAuth, server side) and a Designer Extension (the panel in `extension/`: a page, a stylesheet, a script and two font files, with no build step).
-- **No code on customer sites.** The app registers and injects no script, uses no Custom Code API and adds no element to a site.
-- **Install URL:** `https://aiseodeck.silitlabs.com/auth`
-- **Redirect URI:** `https://aiseodeck.silitlabs.com/callback`
-- **Documentation:** the AI SEO Deck guide, `https://aiseodeck.silitlabs.com/docs`
-- **Privacy policy:** `https://aiseodeck.silitlabs.com/privacy` **Terms:** `https://aiseodeck.silitlabs.com/terms`
-- **Support:** info@silitlabs.com
-- **Test site:** `https://aiseodeck-demo.webflow.io` (published; this build is installed on it)
-- **Demo video:** `https://youtu.be/C_RxaD_-Rz4` (unlisted, 4 minutes 26 seconds, recorded on the live app on 24 November 2026: the install denied and approved, setup, the first check, Site health, a page fix and a keyword fix applied to Webflow, the panel in the Designer, disconnect and connect again, where to uninstall, and the prices)
-- **Preflight receipt:** `wfpre_ac0fe18c274fefca44b42bbe32f422bb`
-- **Bundle and review ZIP:** `bundle.zip` (137,756 bytes, SHA-256 `a2d5856f28cedb96e77c95a86ae3084f05b9b03387407a50c8c1082b7dd1fe97`), the file published as the panel's version of 24 November 2026; `review.zip` (140,346 bytes, SHA-256 `06d32b2fce8890b3612b4897143e655ff4d806c912e225c6f054287e02d715e3`), the seven files of that bundle byte for byte plus a README.
+The review read the panel source and the scope justification of our first submission (16 November 2026). "Add FAQ schema", the sentence "It reads your published pages and lists the fixes for each one" and the three schema-markup operations are in those, and in nothing we submitted on 25 November. Two things on our side caused it, and both are corrected:
 
-## The five findings
+1. **The bundle under review.** On 25 November the new panel was uploaded with "Publish extension version" for internal testing, which is the version that was installed on the testing site, while the bundle on file for review stayed the one of 15 November. ⟦TO FILL: how the 2.1.0 bundle was uploaded for review this time, and the version history entry⟧. The review ZIP is made from the files inside that same `bundle.zip`, and the panel shows its version at the foot of every screen, so the installed panel, the bundle and the review files can be matched to each other.
+2. **The scope justification.** In an App Update the form shows its scope justification field only when the scopes change. Ours did not change, so the justification of the first submission stayed on file. The new one is below, under "Scope justification", and at the top of the developer notes of the form.
+
+## The four findings
 
 | # | Finding | What was done | Evidence |
 | --- | --- | --- | --- |
-| 1 | The site audit read the published site outside the Webflow API. | The audit is gone. **Site health** is built on the Data API alone: `GET /v2/sites/{site_id}/pages` for the page list with SEO and Open Graph settings, `GET /v2/pages/{page_id}/dom` for the text, headings and images of static pages. Suggestions are written from the same two calls. The code that requested published websites is deleted from the repository (`api/_lib/audit.js`, `api/_lib/fetcher.js`). The app requests no website of a customer anywhere. | `api/_lib/health.js`, `api/_lib/pagetext.js`, `api/_lib/webflow.js`. `node test/app.js`: a stand-in for the customer's published site runs through the whole test and must receive no request; every request of the run must go to Webflow's API, an AI or keyword data provider, mail, billing or the database; a static check lists the only modules that may send requests. |
-| 2 | Dependence on beta endpoints (the three schema-markup calls). | Every schema feature is removed: reading JSON-LD, the schema findings, and writing FAQ, Organization and WebSite schema, in the web app and in the panel. No feature uses a beta endpoint. One call outside `/v2` remains, for identity only: `POST /beta/token/resolve`, the call Webflow provides for resolving the Designer's ID token (see "The panel" below). | `api/_lib/webflow.js` has no schema call. `node test/app.js` checks the code for beta paths and lists every Webflow endpoint called during the run. |
-| 3 | Setup asked users to enter their domains. | Setup and Settings show the site's addresses as read from `GET /v2/sites/{site_id}` (custom domains and the webflow.io address), read-only, with the time they were read and a Refresh button. No screen asks for a website address. Rivals are asked for by name only. | `api/_lib/store.js` (`domainsOf`, `refreshMeta`), `api/_lib/html.js` (`webflowDomains`). Tests: "setup asks for no website address", "the addresses of the site are the ones Webflow gives, not the ones typed into the form". |
-| 4 | The listing description did not meet the requirements. | Rewritten (see `docs/listing.md`): what the app does, each feature, what is needed before starting and what setup asks, prices in US dollars with the yearly amounts and the trial terms, and the documentation by name. The sentence on token encryption moved here. Every statement was checked against this build. | `docs/listing.md` |
-| 5 | The documentation did not cover the Designer Extension or the Webflow plan. | The guide is rewritten and covers the whole app: what is needed in Webflow (no particular plan; what the CMS drafts and the panel need), install, setup, checks, fixes, Site health, the panel in the Designer, what is written to Webflow and when, languages, prices, and disconnect, uninstall and delete. | `public/docs.html`, sections "What you need before you start" and "8. Inside the Webflow Designer" |
+| 1 | The review files did not match the installed panel. | One bundle, version 2.1.0, is uploaded for review and installed on the testing site, and the review ZIP holds the seven files of that bundle byte for byte, with a README that ends with the SHA-256 of the bundle and of each file. The panel shows "AI SEO Deck panel 2.1.0" at the foot of every screen; `VERSION` at the top of `app.js` says the same. App Review Preflight ran on that bundle and that review ZIP. | `bundle.zip` and `review.zip` under "Bundle, review ZIP and Preflight". `scripts/package-extension.js` refuses to make the review ZIP unless every file is the same bytes as the source and the README names the version of `app.js`. |
+| 2 | Beta schema dependency, and the scope justification. | No schema feature is active in the deployed build: nothing reads or writes schema markup, in the web app, the panel or the server. The routes that did (`/app/fix/schema`, the panel's FAQ schema route) answer 404. The scope justification below names no schema operation; the only call outside `/v2` is `POST /beta/token/resolve`, for the identity of the Designer panel. The review files, listing, guide and Terms say the same: writes to Webflow are a page's SEO title and meta description and CMS draft items. | `node test/app.js`: "every Webflow call of the run was on the stable /v2 API, except the one that resolves the ID token of the Designer panel", "the panel route that wrote FAQ schema is gone", "and so is the route that wrote schema markup". The list of every endpoint called during the run is printed by the test. |
+| 3 | The audit's API-only implementation was not substantiated. | The scope justification names `GET /v2/pages/{page_id}/dom`. The panel says only that its headings, text and image findings were "read from Webflow by Site health". The sources of Site health and of every AI suggestion are in the table under "Where each workflow gets its data". The app now shows them as it works: Site health names the Webflow API calls of its last read and how many of each, and each suggestion names the calls it was written from, with the time. These lists are made from the calls themselves, as they are sent. | In the app: Site health, a page's Fix screen, a keyword's fixes. In the Designer: the answer of `/ext/suggest` carries `pageId` and `api` (the calls). `node test/app.js`: "the read keeps the Webflow API calls it made, counted by endpoint, and they are every request it sent to Webflow", "the published website of the customer was never requested". Demo video: ⟦TO FILL: timestamps⟧, an unpublished change in Webflow appears in Site health and in a suggestion while the published site still shows the old value. |
+| 4 | Designer Apply must stay bound to the page the user selected. | Each suggestion and each Apply takes a frozen copy of the page when it starts (`target()` in `app.js`) and uses that copy until it is done. A suggestion is kept under the id of the page it was asked for, only when the server's answer names that same page, and only that page's editor shows it. Apply sets the title and then the description on the page object of that copy. The server takes the page by the id the panel sends, never by a path. | `node test/panel.js`, section "moving between pages while something is still on its way": another page opened while a suggestion is written (5), another page opened between the two writes of an Apply (6), an answer that names another page (7). The same tests fail when the description is set through the shared page reference, or when a late suggestion goes to the page shown when it arrives. Demo video: ⟦TO FILL: timestamps⟧, Apply on a static page and both values in Webflow's SEO settings. |
 
-What the API does not provide for a Webflow site, and the app therefore no longer reports: structured data, robots.txt, llms.txt, the sitemap, and the text of CMS item pages. Text inside components is not read: on such a page "No H1" and "Thin content" are shown as "not determined" and take nothing off the score.
+## Scope justification
 
-## Scopes and the endpoints that use them
+This replaces the scope justification of the first submission. The scopes are the same six; the Install URL asks for exactly these.
 
-| Scope | Endpoint | Used for |
-| --- | --- | --- |
-| `authorized_user:read` | `GET /v2/token/authorized_by` | The account (Webflow user id, name, email). Also asked to learn whether a token still works. |
-| `authorized_user:read` | `POST /beta/token/resolve` | Resolving the ID token of the Designer panel. |
-| `sites:read` | `GET /v2/sites`, `GET /v2/sites/{site_id}` | Site names, addresses and locales; the sites that can be connected. |
-| `pages:read` | `GET /v2/sites/{site_id}/pages`, `GET /v2/pages/{page_id}`, `GET /v2/pages/{page_id}/dom` | Site health; the text a suggestion is written from; the values a fix shows as "Now in Webflow". |
-| `pages:write` | `PUT /v2/pages/{page_id}` | The SEO title and meta description of one page, when the user presses Apply. |
-| `cms:read` | `GET /v2/sites/{site_id}/collections`, `GET /v2/collections/{collection_id}` | The collection picker for drafts, and its text field. |
-| `cms:write` | `POST /v2/collections/{collection_id}/items` with `isDraft: true` | Draft items, when the user presses Apply or Add the draft to Webflow. |
+- **authorized_user:read.** The account: `GET /v2/token/authorized_by` (the Webflow user's id, name and email, and whether a stored token still works). The identity of the Designer panel: `POST /beta/token/resolve`, which resolves the ID token from `webflow.getIdToken()`, as Webflow's Hybrid authentication guide describes. It is used for identity only.
+- **sites:read.** The sites, their addresses and their languages: `GET /v2/sites`, `GET /v2/sites/{site_id}`. Setup and Settings show the addresses read-only; no screen asks for a website address.
+- **pages:read.** Site health: `GET /v2/sites/{site_id}/pages` (the page list, with each page's SEO and Open Graph settings) and `GET /v2/pages/{page_id}/dom` (the text, headings, images and alt text of a static page). AI suggestions on a page's Fix screen, in a keyword's fixes and in the Designer panel: `GET /v2/pages/{page_id}` (the page's SEO title and description, and the site it belongs to, which must be the authorized site) and `GET /v2/pages/{page_id}/dom` (its text). The values shown as "Now in Webflow" before a write: `GET /v2/pages/{page_id}`.
+- **pages:write.** Apply on a page's Fix screen or on a keyword's fixes: `PUT /v2/pages/{page_id}` with `seo.title` and `seo.description`, only when the user presses Apply. The change arrives unpublished.
+- **cms:read.** The collection picker for drafts: `GET /v2/sites/{site_id}/collections`, `GET /v2/collections/{collection_id}`.
+- **cms:write.** CMS drafts: `POST /v2/collections/{collection_id}/items` with `isDraft: true`, only when the user presses Apply or "Add the draft to Webflow".
 
-The Install URL asks for exactly these six scopes, the ones configured for the app.
+No schema-markup operation, no other `/beta` endpoint and no Custom Code API. The app requests no published website. The Designer panel sets a title and description through the Designer API (`page.setTitle`, `page.setDescription`), not through the Data API.
+
+## Where each workflow gets its data
+
+| Workflow | Webflow API calls | Code | Where the app shows it |
+| --- | --- | --- | --- |
+| Site health | `GET /v2/sites/{site_id}`, `GET /v2/sites/{site_id}/pages`, `GET /v2/pages/{page_id}/dom` for each static page | `runAudit` in `api/_lib/jobs.js`; `auditSite` and `readContent` in `api/_lib/health.js`; `listPages` and `pageDom` in `api/_lib/webflow.js` | Site health: "The last read of your pages made these calls to Webflow's API and no other request", with the count of each |
+| Suggestion on a page's Fix screen | `GET /v2/pages/{page_id}`, `GET /v2/pages/{page_id}/dom` | `pageForWriting` in `api/index.js`, `fixes.suggestMeta`, `fixes.suggestFaq` | Under the suggestion: "Suggestion written from this page as Webflow's API returned it", with the calls and the time |
+| A keyword's fixes | `GET /v2/pages/{page_id}`, `GET /v2/pages/{page_id}/dom` (or, for a new page, `GET /v2/pages/{page_id}/dom` of the home page and up to three more) | `handleKeywordPlan` in `api/index.js` | Under the fixes: "Written from this page as Webflow's API returned it", with the calls and the time |
+| Suggestion in the Designer panel | `GET /v2/pages/{page_id}`, `GET /v2/pages/{page_id}/dom` | `extSuggest` and `pageForWriting` in `api/index.js` | The answer of `/ext/suggest`: `pageId` and `api`; the panel says "Written by AI ... from this page as the Webflow API returned it (its SEO settings and its text)" |
+| Keyword ideas in Setup | `GET /v2/sites/{site_id}/pages` (to find the home page and its SEO settings) and `GET /v2/pages/{page_id}/dom` of the home page | `discoverFor` in `api/index.js` (called by `handleSetupSuggest`) | Setup, after **Suggest keywords from my site** |
+| The site's addresses and languages | `GET /v2/sites/{site_id}` | `store.refreshMeta`, `store.domainsOf` | Setup and Settings: "Read from Webflow" with the time and a Refresh button |
+
+Every call goes through one function, `request` in `api/_lib/webflow.js`, which counts it by endpoint for the screens above. The answers come from the authorized site's own token: the token stored for that site, decrypted on the server at the moment of the call. `node test/app.js` runs the whole app against a stand-in for Webflow and a stand-in for the customer's published website; the published website receives no request, and the list of every Webflow endpoint called is compared with the list in this file.
+
+An easy way to see that the data is the API's and not the published site's: change a page's SEO title in the Designer and do not publish. Site health (after Refresh from Webflow), a page's Fix screen and the panel show the new title, and the suggestion is written from it, while the published page still has the old one.
+
+## The Designer panel
+
+- Version 2.1.0. Files: `extension/webflow.json`, and in `extension/public/` the page `index.html`, `app.css`, `app.js` and the folder `fonts/`. Plain HTML, CSS and JavaScript written by hand and shipped as they are: no framework, no code dependency, no bundler, no minifier, so there are no source maps. `fonts/` holds Inter, the typeface of Webflow's interface: two `.woff2` files for Latin text and the text of their license (SIL Open Font License 1.1). The review ZIP holds all of these files byte for byte and a README.
+- Designer API calls: `webflow.getSiteInfo`, `webflow.getCurrentPage`, the page getters (`getName`, `isHomepage`, `getPublishPath`, `getSlug`, `getTitle`, `getDescription`, `getCollectionId`), `page.setTitle`, `page.setDescription`, `webflow.getIdToken`, `webflow.setExtensionSize`, `webflow.subscribe('currentpage')`, `webflow.notify`.
+- `setTitle` and `setDescription` run only in the click handler of **Apply to this page**. Nothing changes on load or when the page changes.
+- **A suggestion and an Apply stay with the page where they started.** `S.info` is the page shown now, and the panel replaces it when the user opens another page. Work that is still on its way never reads it. "Write with AI" and "Apply to this page" each take a frozen copy of the page when pressed (`target()`): the site id, the page id, the path, the name and the Designer's page object.
+  - A suggestion is asked for with that page id. The server's answer names the page it was written for; the panel keeps the suggestion only when that is the page it asked about, under that page's id, and the editor of a page shows only that page's entry. A suggestion that arrives after the user opened another page never reaches that page's fields: it waits, labelled "Suggested by AI", in the editor of its own page.
+  - Apply sets the title and then the description on the page object of the copy (`setOnPage`). Both go to the page Apply was pressed for, also when the user opens another page between the two writes, and the Designer's notification names that page. If the Designer takes the title and not the description, the panel says exactly that.
+  - The server takes the page by the id the panel sends. A path that belongs to another page never moves the work to that page, and a suggestion is written from the page whose id was sent.
+- It calls one server, `https://aiseodeck.silitlabs.com/ext/` (`context`, `suggest`, `applied`), with POST. Each request carries a fresh ID token from `webflow.getIdToken()`, the site id, the page id and the page path, and no other credential. The token is asked for every request and never kept.
+- The server resolves the ID token with `POST /beta/token/resolve`, using the stored token of the site named in the request, and answers only when Webflow says the token belongs to that same site. A site id sent by the panel is never trusted on its own. A caller that cannot be confirmed gets one and the same answer whatever the reason.
+- CORS: `/ext/*` names one allowed origin, the extension's own (`https://6af730d2ef364c450fd995ce.webflow-ext.com`), and answers 403 to any other origin or to none. CORS is not what authorizes a call; the ID token is.
+- The panel has no inline handlers or styles, no `eval`, no HTML built from strings, no timers, no keyboard shortcuts, no `message` handler, no browser storage, no cookies and no iframe. It leaves no global variable and does not name the window around it. Links to the app open in a new tab when clicked, and one function lets them point only to the app's own address.
+- What it says about its data: the title and description are "as the Designer has them now"; the headings, text and image findings are "read from Webflow by Site health", with the time; a suggestion is "written by AI ... from this page as the Webflow API returned it". It does not say that anything reads a published page, because nothing does.
+- **Design and accessibility.** Webflow's CSS variables for apps with the default dark theme as fallback, Inter at 11.5px and 13px in two weights, 4px corners. Every control is a native button, link or field with a visible focus ring and a name; no state is told by color alone; text has a contrast of at least 4.5 to 1 and icons at least 3 to 1 in Webflow's dark and light themes (`node test/panel.js` measures them).
+
+## The app
+
+- **Type:** Hybrid. A Data Client (OAuth, server side) and a Designer Extension.
+- **No code on customer sites.** The app registers and injects no script, uses no Custom Code API and adds no element to a site.
+- **Install URL:** `https://aiseodeck.silitlabs.com/auth`. **Redirect URI:** `https://aiseodeck.silitlabs.com/callback`.
+- **Documentation:** the AI SEO Deck guide, `https://aiseodeck.silitlabs.com/docs`. **Privacy policy:** `https://aiseodeck.silitlabs.com/privacy`. **Terms:** `https://aiseodeck.silitlabs.com/terms`. **Support:** info@silitlabs.com.
+- **Testing site:** `https://aiseodeck-demo.webflow.io` (published; panel 2.1.0 is installed on it and the site is connected).
+- **Demo video:** ⟦TO FILL: link and length⟧.
+- **Deployed backend:** `https://aiseodeck.silitlabs.com/version` names the commit; this file describes that commit.
 
 ## Authorization (OAuth)
 
-- Every authorization starts at the Install URL, `/auth`. It creates a random `state` for that one request, stores its hash on the server together with the hash of a value held by the starting browser in an HttpOnly, Secure, SameSite=Lax cookie, for ten minutes, and then redirects to `webflow.com/oauth/authorize`.
-- `/callback` reads and deletes that record in one operation before the code is used. A callback with no `state`, a changed `state`, a `state` given twice, one used before, one older than ten minutes or one started in another browser is refused, and no code exchange happens.
-- The Install button under Apps & Integrations in the developer Workspace sends no `state`, so it ends on that refusal. It is not a customer path; the app is installed from the Install URL.
-- The code is exchanged once, with the redirect URI, and is never stored or logged. A cancelled request ends on a page that says nothing was stored.
+- Every authorization starts at the Install URL, `/auth`. It creates a random `state` for that one request, stores its hash on the server with the hash of a value held by the starting browser in an HttpOnly, Secure, SameSite=Lax cookie, for ten minutes, and then redirects to `webflow.com/oauth/authorize`.
+- `/callback` reads and deletes that record in one operation before the code is used. A callback with no `state`, a changed `state`, a `state` given twice, one used before, one older than ten minutes or one started in another browser is refused, and no code exchange happens. The code is exchanged once and never stored or logged. A cancelled request ends on a page that says nothing was stored.
+- The Install button under Apps & Integrations in the developer Workspace sends no `state`, so it ends on that refusal. It is not a customer path.
 - OAuth runs at install and when the user chooses to authorize another site or Workspace. Signing in again is by an emailed one-time link, not by OAuth.
-
-Tests in `node test/app.js`, section "the install address and the OAuth state": two requests carry different states; no state, a changed state, a repeated state, a state from another browser, a used state, an expired state and a denied request are each refused with no code exchange.
 
 ## Tokens: the three attestations
 
@@ -65,85 +92,66 @@ Silit Labs attests, for the Webflow OAuth access token of AI SEO Deck:
 ## Disconnect, uninstall and delete
 
 - **The app never calls `/oauth/revoke_authorization`.** Access to Webflow ends when the user removes the app in Webflow.
-- **Disconnect** (a site in its Settings, or all sites of one authorization on the Account page) deletes what the app keeps about those sites and leaves the authorization alone. The Sites page lists the sites the authorization covers, read from `GET /v2/sites`, and **Connect** brings one back with no new authorization.
-- **Uninstall.** There is no uninstall webhook, so the app learns of it from a 401. One call to `GET /v2/token/authorized_by` settles it: refused there too, the app stops asking Webflow anything with that token, forgets the token and deletes the sites of that authorization with everything kept about them. This happens at the next thing the user does, before the next scheduled check, and at the latest within a day: an hourly job (`/cron/tokens`) asks about every stored token once every 20 hours. When Webflow does not say whether a token works (no answer, a 5xx, a 429), nothing is removed and that token is asked about again an hour later.
-- **A 401 is never retried.** A 429 is: the app waits as long as `Retry-After` says, never less, at most three more times, and stops instead of retrying when the wait is longer than ten seconds. Site health stops short of the limit Webflow reports in `X-RateLimit-Remaining` and reads the rest when the user asks.
-- **What stays in Webflow** after any of these: the titles and descriptions the user applied, and the CMS draft items. The app adds nothing else to a site. The guide says how to change or delete them.
-- **What is left of an account** after its last authorization ended is the Webflow user id, name, email and settings. With no paid plan, that account is deleted 30 days later; the Sites page shows the date. Accounts of the review team are not deleted this way.
+- **Disconnect** deletes what the app keeps about those sites and leaves the authorization alone. The Sites page lists the sites the authorization covers, read from `GET /v2/sites`, and **Connect** brings one back with no new authorization.
+- **Uninstall.** There is no uninstall webhook, so the app learns of it from a 401. One call to `GET /v2/token/authorized_by` settles it: refused there too, the app stops asking Webflow anything with that token, forgets the token and deletes the sites of that authorization with everything kept about them, at the next thing the user does and at the latest within a day (an hourly job asks about every stored token once every 20 hours).
+- **A 401 is never retried.** A 429 is: the app waits as long as `Retry-After` says, at most three more times, and stops when the wait is longer than ten seconds.
+- **What stays in Webflow** after any of these: the titles and descriptions the user applied, and the CMS draft items. The guide says how to change or delete them.
 - **Delete account** deletes the account, its sites, answers, Site health results and tokens, and cancels a paid plan.
-- **When a plan or a trial ends**, the account moves to the free plan. Nothing is deleted in the app or in Webflow; Apply is off.
 
 ## What is written to Webflow
 
 Two things, and only when the user presses a button for that page or that draft:
 
-1. `PUT /v2/pages/{page_id}` with `seo.title` and `seo.description`. The screen shows "Now in Webflow" (read at that moment, with the time) next to the suggestion. Just before writing, the app reads the page again; if the title or description is no longer what the user was shown, nothing is written and the new values are shown.
+1. A page's SEO title and meta description: `PUT /v2/pages/{page_id}` from the web app, or `page.setTitle` and `page.setDescription` in the Designer panel. Just before a write from the web app, the page is read again; if the title or description is no longer what the user was shown, nothing is written and the new values are shown.
 2. `POST /v2/collections/{collection_id}/items` with `isDraft: true`.
 
-Nothing is written on a schedule or on page load. Nothing is published or deleted by the app. After an Apply the app tells the user to publish in Webflow. Suggestions written by AI are labelled as suggestions and stay apart from the values read from Webflow. Setup, Settings, Site health, each page's fix and each keyword's fix plan say when their Webflow data was read and have a Refresh from Webflow button; the panel says it too and has "Read this page again".
+Nothing is written on a schedule or on page load. Nothing is published or deleted by the app. After an Apply the app tells the user to publish in Webflow. Suggestions written by AI are labelled as suggestions and stay apart from the values read from Webflow.
 
 ## Localization
 
-The server reads, checks and writes the primary locale only, and the web app says so next to every Apply button on a site with more than one language. Suggestions are written from the pages of the primary locale.
+The server reads, checks and writes the primary locale only, and the web app says so next to every Apply button on a site with more than one language.
 
 | Operation | Locale |
 | --- | --- |
 | Read pages and their content (Data API) | No `localeId`: Webflow answers with the primary locale. |
-| `PUT /v2/pages/{page_id}` | No `localeId`: Webflow writes the primary locale. Webflow refuses a primary locale id on this endpoint ("The provided locale must be a secondary locale"), so none is sent. |
+| `PUT /v2/pages/{page_id}` | No `localeId`: Webflow writes the primary locale. Webflow refuses a primary locale id on this endpoint, so none is sent. |
 | `POST /v2/collections/{collection_id}/items` | No `cmsLocaleId`: the draft is created in the primary locale. |
 | Secondary locales (Data API) | Never read and never written by the server. |
-| `page.setTitle`, `page.setDescription` in the Designer panel | The Designer API takes no locale and has no call that tells which locale the Designer is showing. The panel sets the two values on the page as the Designer shows it, the same as typing them into the page settings. On a site with more than one language the editor says this above the fields before anything is applied, names the language the suggestion was written from, and asks the user to check which language is open. The values the page has now stand next to the fields, so nothing is overwritten unseen. |
-
-## The panel in the Designer
-
-- Files: `extension/webflow.json`, and in `extension/public/` the page `index.html`, `app.css`, `app.js` and the folder `fonts/`. Plain HTML, CSS and JavaScript written by hand, shipped as they are: no framework, no code dependency, no bundler, no minifier, so there are no source maps. `fonts/` holds Inter, the typeface of Webflow's interface: two `.woff2` files for Latin text and the text of their license (SIL Open Font License 1.1), shipped with the panel as the design guidelines describe, so no font comes from another host. The review ZIP holds all of these files byte for byte and a README.
-- Designer API calls: `webflow.getSiteInfo`, `webflow.getCurrentPage`, the page getters (`getName`, `isHomepage`, `getPublishPath`, `getSlug`, `getTitle`, `getDescription`, `getCollectionId`), `page.setTitle`, `page.setDescription`, `webflow.getIdToken`, `webflow.setExtensionSize`, `webflow.subscribe('currentpage')`, `webflow.notify`.
-- `setTitle` and `setDescription` run only in the click handler of **Apply to this page**. Nothing changes on load or when the page changes.
-- It calls one server, `https://aiseodeck.silitlabs.com/ext/` (`context`, `suggest`, `applied`), with POST. Each request carries a fresh ID token from `webflow.getIdToken()`, the site id, the page id and the page path, and no other credential. The token is asked for every request and never kept.
-- The server resolves the ID token with `POST /beta/token/resolve`, using the stored token of the site named in the request, and answers only when Webflow says the token belongs to that same site. A site id sent by the panel is never trusted on its own.
-- A caller that cannot be confirmed gets one and the same answer whatever the reason: the site is not connected, the token is unknown, the token belongs to another site, or Webflow gave no answer. The answers do not tell which sites use the app.
-- CORS: `/ext/*` names one allowed origin, the extension's own (the Designer Extension URI of the app, `https://6af730d2ef364c450fd995ce.webflow-ext.com`), and answers 403 to any other origin or to none. CORS is not what authorizes a call; the ID token is. No other route sends CORS headers.
-- The panel has no inline handlers or styles, no `eval`, no HTML built from strings, no timers, no keyboard shortcuts, no `message` handler, no browser storage, no cookies and no iframe. It leaves no global variable and does not name the window around it. Events are bound with `addEventListener`. Links to the app are ordinary links that open in a new tab when clicked; one function makes them all and lets them point only to the app's own address. The only address in its files is the app's own, over HTTPS.
-- **Moving between pages.** The panel follows the page that is open. An answer that arrives for a page the user has left is dropped, and an Apply finishes on the page it was pressed for, also when another page is opened before the Designer has taken the change.
-- **Design.** Colors, type and shadows are Webflow's CSS variables for apps (`--background1`, `--text1`, `--actionPrimaryBackground` and the others of the design guidelines), each read with the value of the default dark theme as its fallback, so the panel follows the user's Appearance setting wherever the Designer provides the variables. Text is Inter at 11.5px and 13px in two weights, corners are 4px, labels are in sentence case, and the main actions fill the width. The stylesheet names two files, the panel's own fonts, and loads no image.
-- **Accessibility.** Every control is a native button, link or field with a visible focus ring and a name; every mark has a shape and a text label, so no state is told by color alone; messages reach screen readers through a status line and `role="alert"`. Text has a contrast of at least 4.5 to 1 and icons at least 3 to 1 in Webflow's dark and light themes: `node test/panel.js` measures every text and icon on screen in both.
+| `page.setTitle`, `page.setDescription` in the panel | The Designer API takes no locale. The panel sets the values on the page as the Designer shows it; on a site with more than one language the editor says so before anything is applied and names the language the suggestion was written from. |
 
 ## The backend
 
-- Every `/app/*` route needs a signed-in session and checks that the site belongs to that account; a site of another account answers the same "not found" as a site that does not exist. Forms are refused from other origins.
-- `/cron/*` needs a secret. The billing webhook checks its signature. `/r/{token}` is the client report link the user creates on purpose: public to whoever has the link, marked noindex, replaceable.
+- Every `/app/*` route needs a signed-in session and checks that the site belongs to that account. Forms are refused from other origins. `/cron/*` needs a secret. The billing webhook checks its signature.
 - The app requests only fixed addresses: Webflow's API, the AI providers, DataForSEO, Resend, Polar and its database. No address comes from user input.
-- The app has no third-party code dependencies (`package.json` lists none). The one third-party part of the panel is the Inter typeface, named above.
-- Log lines pass through one function that takes out email addresses and anything long enough to be a token.
+- The app has no third-party code dependencies. Log lines pass through one function that takes out email addresses and anything long enough to be a token.
 
 ## What goes to other services
 
 - **AI engines** (OpenAI, Google, Anthropic, xAI) and **DataForSEO** get the user's keywords, the questions written for them and the market, to produce the answers that are measured.
 - **When the user asks for a suggestion**, the title, description and part of the text of that page, as the Webflow API returns them (at most 6,000 characters), go to one AI provider to write it.
-- **DataForSEO** gets the keywords and the site's address for search volumes and for the keywords where Google's AI Overviews cite the site.
 - Nothing else leaves. The privacy policy lists what is stored and for how long.
 
 ## Prices and access for review
 
-All prices in US dollars. Free: USD 0, 3 keywords on 1 site, monthly checks on 3 engines, no Apply. Solo: USD 19 a month or USD 190 a year. Studio: USD 49 a month or USD 490 a year. Agency: USD 149 a month or USD 1,490 a year. Paid plans start with a 7-day free trial, once per customer across the products of Silit Labs: Polar takes a card, charges nothing during the trial, emails a reminder before it ends, and charges the plan's price on day 8 unless the user cancels. No other fees.
+All prices in US dollars. Free: USD 0, 3 keywords on 1 site, monthly checks on 3 engines, no Apply. Solo: USD 19 a month or USD 190 a year. Studio: USD 49 a month or USD 490 a year. Agency: USD 149 a month or USD 1,490 a year. Paid plans start with a 7-day free trial, once per customer across the products of Silit Labs: Polar takes a card, charges nothing during the trial, emails a reminder before it ends, and charges the plan's price on day 8 unless the user cancels.
 
-**Reviewers:** an account with an `@webflow.com` email gets the Agency plan, the highest one, with no checkout and no card, for as long as the account exists. If the reviewing account is on another address, open **Account**, and under **Plan** enter the access code given with this submission in the field **Access code**: it opens the same Agency access on that account, and it stays. Neither kind of account expires or is deleted. After authorizing from the Install URL you land on the setup of the site.
+**Reviewers:** an account with an `@webflow.com` email gets the Agency plan, the highest one, with no checkout and no card, for as long as the account exists. On another address, open **Account** and enter the access code given with this submission under **Plan**, in **Access code**. Neither kind of account expires.
 
 ## How to test
 
-1. Open the Install URL and approve for the test site. Setup opens. (To see the denied path: open the Install URL again and cancel on Webflow's screen.)
+1. Open the Install URL and approve for your site. Setup opens. (Denied path: open it again and cancel on Webflow's screen.)
 2. Setup: brand name, rivals by name, then **Suggest keywords from my site** or type a keyword. Save. The first check runs for a few minutes.
 3. Keywords: open a keyword to read each engine's answer.
-4. Site health: **Read my pages from Webflow**. Open a page with **Fix**: "Now in Webflow" on the left, **Write a suggestion with AI**, then **Apply to Webflow**. Check the page settings in Webflow: the change is there, unpublished.
+4. Site health: **Read my pages from Webflow**. Under the list, the calls the read made to Webflow's API. Open a page with **Fix**: "Now in Webflow" on the left, **Write a suggestion with AI** (the calls it was written from stand under it), then **Apply to Webflow**. The change is in the page's SEO settings in Webflow, unpublished.
 5. Keyword page, **Write the fixes**, tick the CMS box, **Apply to Webflow**: draft items appear in the collection.
-6. In the Designer: Apps, AI SEO Deck. The panel shows the open page and follows when another page is opened. **Fix**, **Write with AI**, **Apply to this page**.
+6. In the Designer: Apps, AI SEO Deck. The foot of the panel shows "AI SEO Deck panel 2.1.0". On a static page: **Fix**, **Write with AI**, **Apply to this page**; both values are in the page's SEO settings. To see the binding: press **Write with AI** and open another page before the suggestion arrives; that page's editor stays as it was, and the suggestion waits in the editor of the first page.
 7. Site Settings, **Disconnect this site**; then Sites, **Add a site**, **Connect**: no Webflow screen appears.
 8. Uninstall the app in Webflow (Site settings, Apps & Integrations, Connected Apps, **View details** next to AI SEO Deck, **Uninstall App**). Open the app again and press anything that reads Webflow: the Sites page says access was removed and the site is gone.
 
+## Bundle, review ZIP and Preflight
+
+⟦TO FILL: bundle.zip and review.zip sizes and SHA-256, the version history entry, the Preflight receipt and its result⟧
+
 ## Checks run on this build
 
-- `node test/app.js`: 435 passed, 0 failed (the app against stand-ins for Webflow, the database, the AI engines, mail and billing).
-- `node test/panel.js`: 63 passed, 0 failed (the panel in Chromium, served from the extension's address under a strict Content Security Policy, against the real server code).
-- `node test/contrast.js`: 81 passed, 0 failed (every page of the web app and the public pages in Chromium, in the light and the dark theme, on the free plan and on a paid one: the contrast of every text is at least 4.5 to 1, or 3 to 1 for large text, and the focus ring the Tab key shows stands out 3 to 1).
-- End-to-end on the live app with the published test site, 24 November 2026: the eight steps under "How to test" all passed. The install was denied and then approved for the test site alone; setup and the first check ran with all six engines answering; Site health read 14 pages; a title and description applied from a page fix were found in Webflow, unpublished; a keyword fix created five draft items in the collection Posts; the panel followed the open page in the Designer and applied a title and description to it; Disconnect and Connect again showed no Webflow screen; and after Uninstall App the next read of Webflow was refused, the site was deleted and the Sites page said so. In the server log of that day every call of the panel to `/ext/` was answered with 200 and each of its preflight requests with 204; the only refused requests to `/ext/` were two sent on purpose with no origin, to see the 403.
-- App Review Preflight, run in the Designer of the test site on 24 November 2026 on the `bundle.zip` and `review.zip` named above: 0 security blockers, 0 required updates, 1 suggested update. The suggested update, "External API Calls", points at the one network call of the panel (`app.js`, line 209): a POST to the app's own server, `https://aiseodeck.silitlabs.com/ext/`, over HTTPS, with `Content-Type` as its only header. The run is listed as "Runtime test needed" because the test of a published runtime was not prepared: the app loads no JavaScript on published sites, so there is no runtime file to pin. The tool's advisory boot test did not start; it answered "The boot test runner could not start inside the secure sandbox" on each of three tries. Receipt: `wfpre_ac0fe18c274fefca44b42bbe32f422bb`.
+⟦TO FILL: test results, end-to-end run⟧

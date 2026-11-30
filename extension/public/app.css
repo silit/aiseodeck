@@ -394,6 +394,12 @@ ul.fixes li span.nt {
 .sec .note {
   color: var(--ink2);
 }
+/* the version of the panel, at the very foot of every screen */
+.ver {
+  flex: none;
+  padding: 0 12px 8px;
+  color: var(--ink2);
+}
 .sec .note {
   margin: 4px 0 0;
 }
