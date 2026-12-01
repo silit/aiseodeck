@@ -13,10 +13,15 @@ const SERVICES = {
   gemini: { name: 'Google Gemini', fix: 'https://aistudio.google.com/apikey' },
   xai: { name: 'xAI (Grok)', fix: 'https://console.x.ai/team/default/billing' },
   dataforseo: { name: 'DataForSEO', fix: 'https://app.dataforseo.com' },
+  serpapi: { name: 'SerpApi', fix: 'https://serpapi.com/dashboard' },
   perplexity: { name: 'Perplexity', fix: 'https://www.perplexity.ai/account/api' }
 };
-// which service answers for each engine
+// which service answers for each engine; Google AI Overviews and AI Mode come through SerpApi when its key is set
 const ENGINE_SERVICE = { openai: 'openai', aio: 'dataforseo', aimode: 'dataforseo', gemini: 'gemini', claude: 'anthropic', grok: 'xai', perplexity: 'perplexity' };
+function serviceOf(engine) {
+  if ((engine === 'aio' || engine === 'aimode') && String(process.env.SERPAPI_API_KEY || '').trim()) return 'serpapi';
+  return ENGINE_SERVICE[engine] || engine;
+}
 const EVERY_S = 6 * 3600;
 
 const BUSY = /rate[ -]?limit|too many requests|overloaded|temporarily|try again later|resource has been exhausted|network error|could not be reached|fetch failed|econnreset|socket hang up/i;
@@ -103,4 +108,4 @@ async function report(service, e, where) {
   return kind;
 }
 
-module.exports = { SERVICES, ENGINE_SERVICE, kindOf, engineText, publicText, report, ownerEmail, KEYWORD_DATA_TEXT, WRITING_TEXT, ENGINE_TEXT };
+module.exports = { SERVICES, ENGINE_SERVICE, serviceOf, kindOf, engineText, publicText, report, ownerEmail, KEYWORD_DATA_TEXT, WRITING_TEXT, ENGINE_TEXT };

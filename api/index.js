@@ -476,7 +476,7 @@ async function handleSetupPage(req, res, user) {
   if (!site.metaAt || Date.now() - site.metaAt > META_FRESH_MS) site = (await refreshFromWebflow(user, site)).site || site;
   // the keyword language starts as the language of the site's primary locale in Webflow
   if (!site.project.language && site.locale && /^[a-z]{2}/i.test(site.locale.tag || '')) site.project.language = site.locale.tag.slice(0, 2).toLowerCase();
-  send(res, 200, html.setupPage(user, site, user._limits, { usedElsewhere: await store.keywordCount(user, site.id), notice: html.esc(noticeFrom(q, user)), prefill: kwLib.clean(q.kw || '') }));
+  send(res, 200, html.setupPage(user, site, user._limits, { usedElsewhere: await store.keywordCount(user, site.id), notice: html.esc(noticeFrom(q, user)), prefill: kwLib.clean(q.kw || ''), labs: kwLib.available() }));
 }
 
 // "Refresh from Webflow" on setup and on the site's settings: reads the site again and goes back.
@@ -538,10 +538,12 @@ async function handleSetupSuggest(req, res, user) {
   const b = await readBody(req);
   const site = await ownedSite(user, b.id);
   if (!site) return json(res, 404, { ideas: [], cited: [] });
-  if (site.discover && site.discover.at > Date.now() - 7 * 86400000 && (site.discover.ideas || []).concat(site.discover.cited || []).length) return json(res, 200, { ideas: site.discover.ideas || [], cited: site.discover.cited || [] });
+  // while keyword data is off, what an earlier lookup found with it (volumes, keywords cited in AI Overviews) is not sent
+  const shown = (d) => (kwLib.available() ? { ideas: d.ideas || [], cited: d.cited || [] } : { ideas: (d.ideas || []).map((x) => ({ keyword: x.keyword, volume: null })), cited: [] });
+  if (site.discover && site.discover.at > Date.now() - 7 * 86400000 && (site.discover.ideas || []).concat(site.discover.cited || []).length) return json(res, 200, shown(site.discover));
   const d = await discoverFor(site, user);
   await store.updateSite(site.id, (s) => { s.discover = d; });
-  json(res, 200, { ideas: d.ideas, cited: d.cited });
+  json(res, 200, shown(d));
 }
 
 async function handleSetupSave(req, res, user) {
@@ -606,7 +608,7 @@ async function handleSitePage(req, res, user) {
   send(res, 200, html.sitePage(user, site, {
     tab, limits, progress, running, history: hist, audit, side, notice, room, prefill: kwLib.clean(q.kw || ''),
     engines: engines.forLimits(limits), locked: engines.lockedFor(limits), canRun: canRun(site, limits, store.usageOf(user)),
-    trialDays: limits.plan === 'free' && billing.trialEligible(user) ? billing.trialDays() : 0
+    trialDays: limits.plan === 'free' && billing.trialEligible(user) ? billing.trialDays() : 0, labs: kwLib.available()
   }));
 }
 
@@ -709,7 +711,7 @@ async function handleKeywordPage(req, res, user) {
   const token = store.tokenForSite(user, site);
   if (token && (draft.at || k.page === 'new' || (audit && !target))) { try { collections = (await wf.listCollections(token, site.id)).slice(0, 30); } catch (e) { collections = []; } }
   send(res, 200, html.keywordPage(user, site, k, {
-    notice: html.esc(noticeFrom(q, user)), limits, progress, running, run, results, target, draft, related: related ? related.list : null, collections,
+    notice: html.esc(noticeFrom(q, user)), limits, progress, running, run, results, target, draft, related: related ? related.list : null, relatedFrom: related ? related.from || 'dataforseo' : kwLib.relatedSource(), collections,
     pages: audit ? audit.pages : null, origin: audit ? audit.origin : (site.url || ''), readAt: audit ? audit.readAt || audit.at : null, engines: engines.forLimits(limits), locked: run ? [] : engines.lockedFor(limits),
     labs: kwLib.available(), canCheck: canCheckKeyword(site, limits, store.usageOf(user)), side: await sideData(user, audit)
   }));
@@ -1051,7 +1053,7 @@ async function extContext(a, b) {
     keywords: pageKeywords(site, audit, path).slice(0, 3).map((k) => {
       const s = site.kw && site.kw[k.id];
       const kc = analyze.engineCounts(s);
-      return { id: k.id, text: k.text, volume: k.volume == null ? null : k.volume, named: kc.named, answered: kc.answered, checked: !!s, states: (s && s.eng) || {}, vis: s ? Math.round((s.vis || 0) * 100) : null,
+      return { id: k.id, text: k.text, volume: k.volume == null || !kwLib.available() ? null : k.volume, named: kc.named, answered: kc.answered, checked: !!s, states: (s && s.eng) || {}, vis: s ? Math.round((s.vis || 0) * 100) : null,
         lostTo: [...new Set(Object.values((s && s.lost) || {}).flat())].slice(0, 2), fixedAt: k.fixedAt || null, url: link(kwUrl(site, k)) };
     }),
     engines: engines.forLimits(owner._limits).map((e) => ({ id: e, label: engines.LABEL[e] || e }))
@@ -1133,12 +1135,17 @@ async function handleKeywordRelated(req, res, user) {
   const { site, k } = await keywordContext(user, b.id, b.k);
   if (!site) return notFound(res);
   if (!k) return redirect(res, siteUrl(site, 'tab=keywords'));
-  if (!kwLib.available()) return redirect(res, kwUrl(site, k, noticeQuery(user, 'Keyword data is not connected on the server yet.')));
-  if (!(await store.rateOk('labs:' + user.id, 80, 86400))) return redirect(res, kwUrl(site, k, noticeQuery(user, 'That is a lot of keyword lookups for one day. Try again tomorrow.')));
+  // from DataForSEO when keyword data is on, otherwise Google's own related searches through SerpApi (one search,
+  // none when the keyword was checked on Google in the last hour)
+  const from = kwLib.relatedSource();
+  if (!from) return redirect(res, kwUrl(site, k, noticeQuery(user, 'Related searches are not available right now.')));
+  const google = from === 'google';
+  if (!(await store.rateOk((google ? 'related:' : 'labs:') + user.id, google ? 20 : 80, 86400))) return redirect(res, kwUrl(site, k, noticeQuery(user, 'That is a lot of keyword lookups for one day. Try again tomorrow.')));
   let items = [];
   try { items = await kwLib.related(k.text, site.project.country, site.project.language, 15); }
-  catch (e) { await alerts.report('dataforseo', e, 'related searches'); return redirect(res, kwUrl(site, k, noticeQuery(user, alerts.KEYWORD_DATA_TEXT))); }
-  await store.saveDraft(site.id, 'rel:' + k.id, { list: items, at: Date.now() });
+  catch (e) { await alerts.report(google ? 'serpapi' : 'dataforseo', e, 'related searches'); return redirect(res, kwUrl(site, k, noticeQuery(user, google ? 'Related searches could not be loaded right now. Try again in a little while.' : alerts.KEYWORD_DATA_TEXT))); }
+  if (google) await store.addSerp(1);
+  await store.saveDraft(site.id, 'rel:' + k.id, { list: items, at: Date.now(), from });
   redirect(res, kwUrl(site, k) + '#related');
 }
 

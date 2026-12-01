@@ -3,12 +3,23 @@
 // (monthly search volumes, related keywords, and the keywords where Google's AI Overviews already cite a domain).
 // Labs calls cost about 1.2 cents each plus 0.012 cents per returned keyword, from the same DataForSEO balance.
 // adsVolumes asks Google Ads instead (9 cents a request), for keywords Labs does not hold; only the report uses it.
-const { LOCATION } = require('./engines');
+// Without keyword data, related searches come from Google itself through SerpApi (no search volumes).
+const engines = require('./engines');
+const { LOCATION } = engines;
 
 const env = (k, d) => String(process.env[k] || d || '').trim();
 const base = () => env('DATAFORSEO_API_BASE', 'https://api.dataforseo.com').replace(/\/+$/, '');
 
-function available() { return !!(env('DATAFORSEO_LOGIN') && env('DATAFORSEO_PASSWORD')); }
+// Keyword data from DataForSEO is on only when DATAFORSEO_KEYWORDS=1 and its login is set: it is paid from a balance
+// at DataForSEO, so the owner turns it on once there is one. While it is off, the app shows no search volumes and
+// no keywords found in AI Overviews, and says nothing about them.
+function available() { return env('DATAFORSEO_KEYWORDS') === '1' && !!(env('DATAFORSEO_LOGIN') && env('DATAFORSEO_PASSWORD')); }
+// Where related searches come from: 'dataforseo' (related keywords with volumes) when keyword data is on, otherwise
+// 'google' (the related searches Google shows, through SerpApi) when SerpApi is set up, otherwise nowhere ('').
+function relatedSource() {
+  if (available()) return 'dataforseo';
+  return env('SERPAPI_API_KEY') ? 'google' : '';
+}
 
 /* ---------- cleaning ---------- */
 
@@ -152,6 +163,15 @@ async function inAiOverviews(domain, country, language, limit) {
 async function related(seed, country, language, limit) {
   const keyword = clean(seed);
   if (!keyword) return [];
+  if (!available()) {
+    // Google's own related searches, in Google's order, without volumes
+    const out = [];
+    for (const q of await engines.googleRelated(seed, { country, language, timeoutMs: 25000 })) {
+      const k = clean(q);
+      if (k && k !== keyword && !out.some((x) => x.keyword === k)) out.push({ keyword: k, volume: null });
+    }
+    return out.slice(0, Math.min(limit || 20, 100));
+  }
   const r = await labs('related_keywords', Object.assign({ keyword, depth: 1, limit: Math.min(limit || 20, 100) }, where(country, language)));
   const out = [];
   for (const it of r.items || []) {
@@ -162,4 +182,4 @@ async function related(seed, country, language, limit) {
   return out.sort((a, b) => (b.volume || 0) - (a.volume || 0));
 }
 
-module.exports = { available, clean, cleanList, tokens, matchPage, volumes, adsVolumes, inAiOverviews, related, where };
+module.exports = { available, relatedSource, clean, cleanList, tokens, matchPage, volumes, adsVolumes, inAiOverviews, related, where };

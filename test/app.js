@@ -70,6 +70,11 @@ const getJ = (k) => { const v = db.get(k); return v ? JSON.parse(v) : null; };
     ANTHROPIC_API_KEY: 'ak', ANTHROPIC_API_BASE: 'http://127.0.0.1:' + aiPort,
     XAI_API_KEY: 'xk', XAI_API_BASE: 'http://127.0.0.1:' + aiPort + '/xai',
     DATAFORSEO_LOGIN: 'dl', DATAFORSEO_PASSWORD: 'dp', DATAFORSEO_API_BASE: 'http://127.0.0.1:' + aiPort,
+    // keyword data from DataForSEO is on here, for the tests of volumes and of keywords cited in AI Overviews; the app
+    // turns it on only with DATAFORSEO_KEYWORDS=1, and "keyword data off" below runs the same screens without it
+    DATAFORSEO_KEYWORDS: '1',
+    // Google AI Overviews and AI Mode come through SerpApi, as in production; keyword data stays with DataForSEO
+    SERPAPI_API_KEY: 'sk_serp', SERPAPI_API_BASE: 'http://127.0.0.1:' + aiPort,
     POLAR_ACCESS_TOKEN: 'polar_oat', POLAR_API_BASE: 'http://127.0.0.1:' + polarPort, POLAR_WEBHOOK_SECRET: 'whsec_' + Buffer.from('polar-secret-key').toString('base64')
   });
   const host = '127.0.0.1:' + custPort;
@@ -502,7 +507,7 @@ const getJ = (k) => { const v = db.get(k); return v ? JSON.parse(v) : null; };
   assert(site.latest.insights && site.latest.insights.descriptors.includes('digital smile design') && site.latest.insights.sentiment.positive === 2, 'insights: descriptors and sentiment from the answers that name the brand');
   assert(site.latest.gaps.length === 1 && site.latest.gaps[0].text === 'dental implants antalya' && site.latest.gaps[0].rivals[0] === 'Bright Smile Clinic', 'where rivals win: the implants keyword');
   assert(site.latest.topQueries.some((q) => q.q === 'antalya dental clinic reviews'), 'what the AI searched for is collected');
-  assert(engineCalls.some((c) => c.e === 'aio' && c.loc === 2826 && c.lang === 'en' && c.p === 'veneers in antalya'), 'Google AI Overviews asked the keyword for the UK market in English');
+  assert(engineCalls.some((c) => c.e === 'aio' && c.engine === 'google' && c.gl === 'uk' && c.hl === 'en' && c.p === 'veneers in antalya'), 'Google AI Overviews asked the keyword for the UK market in English, through SerpApi');
   assert(engineCalls.filter((c) => c.e === 'openai').every((c) => c.country === 'GB' && c.model === 'gpt-6-luna'), 'ChatGPT calls use the market and the default model');
   assert(emails.some((e) => /AI visibility for Lumen Dental: 36% of answers/.test(e.subject)), 'first report email sent');
   assert(site.sched.nextRunAt - Date.now() > 29 * 86400000 && sVen.trend.length === 1, 'free plan: next check in about a month, trend started');
@@ -545,6 +550,62 @@ const getJ = (k) => { const v = db.get(k); return v ? JSON.parse(v) : null; };
   r = await post('/app/keyword/related', cookie, { id: 'siteA', k: kVen.id });
   r = await request(port, 'GET', '/app/keyword?id=siteA&k=' + kVen.id, { headers: { cookie } });
   assert(r.body.includes('best veneers in antalya') && r.body.includes('500 a month'), 'related searches load with volumes');
+
+  console.log('keyword data off: no volumes, no keywords cited in AI Overviews, Google\'s related searches through SerpApi');
+  process.env.DATAFORSEO_KEYWORDS = '';
+  try {
+    const kwLibReal = require('../api/_lib/keywords');
+    assert(!kwLibReal.available() && kwLibReal.relatedSource() === 'google', 'without DATAFORSEO_KEYWORDS=1 keyword data is off even with the DataForSEO login set, and related searches come from Google');
+    const labsCalls = () => engineCalls.filter((c) => c.e === 'labs').length;
+    const labsBefore = labsCalls();
+    const month = new Date().toISOString().slice(0, 7);
+    const serpCount = () => parseInt(db.get('serp:' + month) || '0', 10);
+    r = await request(port, 'GET', '/app/site?id=siteA&tab=keywords', { headers: { cookie } });
+    assert(r.status === 200 && !r.body.includes('searches a month') && r.body.includes('font-size:16px">Your keywords</h2>') && !r.body.includes('most searched first'), 'the deck shows no search volume, also none kept from before, and does not say "most searched first"');
+    r = await request(port, 'GET', '/app/site?id=siteA&tab=discover', { headers: { cookie } });
+    assert(r.status === 200 && !r.body.includes('Cited in Google AI Overviews') && !r.body.includes('cite you for') && r.body.includes('Keyword ideas for your site') && r.body.includes('written by AI from your homepage.') && !r.body.includes('monthly searches') && !r.body.includes(' a month</span>') && r.body.includes('action="/app/discover"'), 'Keyword ideas: no section of keywords cited in AI Overviews, no volumes, and the button to look again sits with the ideas');
+    r = await request(port, 'GET', '/app/setup?id=siteA', { headers: { cookie } });
+    assert(r.status === 200 && r.body.includes('id="suggbtn"') && !r.body.includes('Monthly searches are Google data'), 'setup promises no monthly searches');
+    r = await post('/app/setup/suggest', cookie, { id: 'siteA' });
+    const sugOff = JSON.parse(r.body);
+    assert(sugOff.cited.length === 0 && sugOff.ideas.length > 0 && sugOff.ideas.every((x) => x.volume === null), 'setup ideas come without volumes and without keywords found in AI Overviews, also from what an earlier lookup kept');
+    r = await post('/app/discover', cookie, { id: 'siteA' });
+    const discOff = getJ('site:siteA').discover;
+    assert(discOff && discOff.cited.length === 0 && discOff.ideas.length > 0 && discOff.ideas.every((x) => x.volume === null) && !discOff.error && labsCalls() === labsBefore, 'Find keywords writes ideas from the homepage and asks DataForSEO nothing');
+    // related searches: Google's own, through SerpApi, in the request a check of the keyword on AI Overviews sends
+    const kHolNow = getJ('site:siteA').keywords.find((k) => k.text === 'hollywood smile turkey');
+    const checkCall = engineCalls.filter((c) => c.e === 'aio' && c.p === 'hollywood smile turkey').pop();
+    const googleBefore = engineCalls.filter((c) => c.e === 'aio').length;
+    const countBefore = serpCount();
+    r = await request(port, 'GET', '/app/keyword?id=siteA&k=' + kHolNow.id, { headers: { cookie } });
+    assert(r.body.includes('The related searches Google shows for this keyword, in your market.') && /<button class="btn sm" type="submit">Show related searches<\/button>/.test(r.body), 'the keyword page offers Google\'s related searches');
+    r = await post('/app/keyword/related', cookie, { id: 'siteA', k: kHolNow.id });
+    const relCall = engineCalls.filter((c) => c.e === 'aio').pop();
+    const relDraft = getJ('draft:siteA:rel:' + kHolNow.id);
+    assert(engineCalls.filter((c) => c.e === 'aio').length === googleBefore + 1 && relCall.engine === 'google' && relCall.p === 'hollywood smile turkey' && relCall.gl === 'uk' && relCall.hl === 'en' && relCall.device === 'desktop' && checkCall && ['engine', 'p', 'gl', 'hl', 'device'].every((f) => checkCall[f] === relCall[f]),
+      'one SerpApi request, the same as the keyword\'s check on AI Overviews (engine=google, desktop, gl=uk, hl=en), so a check in the last hour answers it from SerpApi\'s cache');
+    assert(relDraft && relDraft.from === 'google' && relDraft.list.map((x) => x.keyword).join('|') === 'hollywood smile turkey cost|best hollywood smile turkey reviews|lumen dental clinic' && relDraft.list.every((x) => x.volume === null),
+      'Google\'s related searches are kept in its order, cleaned, once each, without the keyword itself and without volumes');
+    assert(serpCount() === countBefore + 1 && labsCalls() === labsBefore, 'the lookup counts one SerpApi search and asks DataForSEO nothing');
+    r = await request(port, 'GET', '/app/keyword?id=siteA&k=' + kHolNow.id, { headers: { cookie } });
+    assert(r.body.includes('hollywood smile turkey cost') && r.body.includes('The related searches Google shows for this keyword, in your market.') && !r.body.includes('most searched first') && !r.body.includes(' a month</span>'), 'the keyword page lists them in Google\'s words, without volumes');
+    // scheduled checks leave Google out once this month's share of SerpApi searches is used; checks people start never do
+    const jobsReal = require('../api/_lib/jobs');
+    const limitsNow = require('../api/_lib/plans').limitsFor(getJ('user:user_1'));
+    const kept = db.get('serp:' + month);
+    db.set('serp:' + month, '149');
+    const under = await jobsReal.enginesForRun(limitsNow, 'scheduled');
+    db.set('serp:' + month, '150');
+    const over = await jobsReal.enginesForRun(limitsNow, 'scheduled');
+    const people = await Promise.all(['first', 'new', 'manual', 'recheck'].map((why) => jobsReal.enginesForRun(limitsNow, why)));
+    process.env.SERPAPI_SCHEDULED_SHARE = '400';
+    const raised = await jobsReal.enginesForRun(limitsNow, 'scheduled');
+    delete process.env.SERPAPI_SCHEDULED_SHARE;
+    db.set('serp:' + month, kept);
+    const all = require('../api/_lib/engines').forLimits(limitsNow).join();
+    assert(all.includes('aio') && under.join() === all && over.join() === all.split(',').filter((e) => e !== 'aio' && e !== 'aimode').join() && people.every((l) => l.join() === all) && raised.join() === all,
+      'a scheduled check asks Google while this month\'s SerpApi searches are under the share for scheduled checks (150, or SERPAPI_SCHEDULED_SHARE), and leaves it out after; first checks, new keywords and checks on demand always ask it');
+  } finally { process.env.DATAFORSEO_KEYWORDS = '1'; }
 
   console.log('upgrade, check all, check one keyword, cron');
   const user = getJ('user:user_1');
@@ -1143,9 +1204,13 @@ const getJ = (k) => { const v = db.get(k); return v ? JSON.parse(v) : null; };
     assert(k('Google results: Internal SE Server Error.', 40101) === 'busy' && k('Google results: Task execution failed, please try to resubmit the task.', 40103) === 'busy' && k('Keyword data: The rate-limit per minute has been exceeded.', 40202) === 'busy' && k('Keyword data: The duplicate task limit per hour has been exceeded.', 40205) === 'busy' && k('Google results: Too many simultaneous queries.', 40209) === 'busy' && k('Google results: 3rd Party API Service Unavailable.', 50301) === 'busy', 'DataForSEO: a request that Google or DataForSEO could not serve this time passes (40101, 40103, the limits on requests, trouble on its side)');
     assert(k('Google results: Response timeout.', 40107) === 'timeout' && k('Keyword data: Internal Error - Timeout.', 50401) === 'timeout' && k('Google results: Target page took too long to respond.', 50402) === 'timeout', 'DataForSEO: an answer that took too long is a timeout');
     assert([40100, 40104, 40200, 40201, 40203, 40204, 40207, 40210].every((code) => k('words that say nothing', code) === 'account') && k('Keyword data: Error while checking the balance.', 50001) === 'busy' && k('Google results: No Search Results.', 40102) === 'other', 'DataForSEO: only the codes about our account call for the owner, and the code decides, not a word in the message');
-    {
+    // DataForSEO is still the way to Google's AI answers when no SerpApi key is set: the same checks without the key
+    const serpKey = process.env.SERPAPI_API_KEY;
+    delete process.env.SERPAPI_API_KEY;
+    try {
       // the requests themselves, against the stand-in for DataForSEO, and a check that meets them
       const enginesReal = require('../api/_lib/engines');
+      assert(enginesReal.googleSource() === 'dataforseo' && alerts.serviceOf('aio') === 'dataforseo', 'without a SerpApi key the Google engines go through DataForSEO');
       const jobsReal = require('../api/_lib/jobs');
       const tryAsk = async (engine, keyword) => { try { return { out: await enginesReal.ask(engine, keyword, { country: 'GB', language: 'en', timeoutMs: 4000 }) }; } catch (e) { return { e }; } };
       const down = await tryAsk('aio', 'veneers antalya SEDOWN one'), downMode = await tryAsk('aimode', 'veneers antalya SEDOWN one');
@@ -1172,6 +1237,57 @@ const getJ = (k) => { const v = db.get(k); return v ? JSON.parse(v) : null; };
       assert(alarms() === alarmsBefore && !db.has('alert:dataforseo'), 'none of these tells the owner that the account needs attention');
       const broke = await runAio('siteDfs4', 'veneers antalya NOFUNDS check');
       assert(broke && broke.ok === false && broke.kind === 'account' && sent('veneers antalya NOFUNDS check') === 1 && alarms() === alarmsBefore + 1, 'a check: an empty balance is asked once, and that is when the owner is told');
+    } finally { process.env.SERPAPI_API_KEY = serpKey; }
+    {
+      // SerpApi, the way to Google's AI answers when its key is set: the requests themselves, and a check that meets them
+      const enginesReal = require('../api/_lib/engines');
+      const jobsReal = require('../api/_lib/jobs');
+      assert(enginesReal.googleSource() === 'serpapi' && alerts.serviceOf('aio') === 'serpapi' && alerts.serviceOf('aimode') === 'serpapi' && alerts.serviceOf('gemini') === 'gemini', 'with a SerpApi key the Google engines go through SerpApi, and their failures are reported as SerpApi\'s');
+      const tryAsk = async (engine, keyword, country) => { try { return { out: await enginesReal.ask(engine, keyword, { country: country || 'GB', language: 'en', timeoutMs: 4000 }) }; } catch (e) { return { e }; } };
+      const aioOk = await tryAsk('aio', 'veneers antalya serp');
+      const aioCall = engineCalls.filter((c) => c.e === 'aio' && c.p === 'veneers antalya serp').pop();
+      assert(aioOk.out && aioOk.out.text === 'Lumen Dental and Bright Smile Clinic are popular for veneers in Antalya.' && aioOk.out.sources.map((x) => x.host).join() === 'lumendental.com,trustpilot.com' && aioOk.out.model === 'google-ai-overview' && aioCall.engine === 'google' && aioCall.gl === 'uk' && aioCall.hl === 'en' && aioCall.key === 'sk_serp',
+        'AI Overviews: engine=google for the UK market (gl=uk, hl=en); the text blocks are the answer and the references its sources');
+      const usOk = await tryAsk('aio', 'veneers antalya serp us', 'US');
+      assert(usOk.out && engineCalls.filter((c) => c.e === 'aio' && c.p === 'veneers antalya serp us').pop().gl === 'us', 'and gl=us for the United States');
+      const modeOk = await tryAsk('aimode', 'veneers antalya serp');
+      assert(modeOk.out && modeOk.out.text === 'For veneers in Antalya, patients often choose Lumen Dental, then Bright Smile Clinic. Lumen Dental uses digital smile design.' && modeOk.out.model === 'google-ai-mode' && modeOk.out.sources.length === 2 && engineCalls.filter((c) => c.e === 'aimode' && c.p === 'veneers antalya serp').pop().engine === 'google_ai_mode',
+        'AI Mode: engine=google_ai_mode; its markdown is the answer, without the citation links, and the references its sources');
+      const moreBefore = engineCalls.filter((c) => c.e === 'aio-more').length;
+      const late = await tryAsk('aio', 'veneers antalya LATE');
+      assert(late.out && /Lumen Dental/.test(late.out.text) && late.out.sources.length === 2 && engineCalls.filter((c) => c.e === 'aio-more').length === moreBefore + 1 && engineCalls.filter((c) => c.e === 'aio-more').pop().p === 'veneers antalya LATE',
+        'AI Overviews sent late: the page_token is used once with engine=google_ai_overview and that answer is read');
+      const lists = await tryAsk('aimode', 'veneers antalya LISTS');
+      assert(lists.out && lists.out.text === 'Clinics for veneers in Antalya\n- Lumen Dental: digital smile design\n- Bright Smile Clinic: emax veneers\n- open on Saturdays\nPrices depend on the material.\nClinic | From\nLumen Dental | GBP 200', 'an answer in headings, lists, nested lists, inner blocks and a table is read in order (' + JSON.stringify(lists.out && lists.out.text) + ')');
+      const noAio = await tryAsk('aio', 'implants antalya serp');
+      assert(noAio.out && noAio.out.none === true && !noAio.out.text, 'results with no AI Overview: no AI answer, not an error');
+      const nothing = await tryAsk('aio', 'veneers antalya NORESULTS'), nothingMode = await tryAsk('aimode', 'veneers antalya NORESULTS');
+      assert(nothing.out && nothing.out.none === true && nothingMode.out && nothingMode.out.none === true, '"hasn\'t returned any results" is not an error: Google showed nothing, so no AI answer');
+      const down = await tryAsk('aio', 'veneers antalya SEDOWN one'), hourly = await tryAsk('aimode', 'veneers antalya HOURLY');
+      assert(down.e && down.e.status === 503 && down.e.retry === true && alerts.kindOf(down.e) === 'busy' && hourly.e && hourly.e.status === 429 && hourly.e.retry === true && alerts.kindOf(hourly.e) === 'busy', 'a search SerpApi could not serve, and too many searches in an hour, are tried again and are not about our account');
+      const noFunds = await tryAsk('aio', 'veneers antalya NOFUNDS'), badKey = await tryAsk('aimode', 'veneers antalya BADKEY');
+      assert(noFunds.e && noFunds.e.status === 429 && noFunds.e.retry === false && alerts.kindOf(noFunds.e) === 'account' && badKey.e && badKey.e.status === 401 && badKey.e.retry === false && alerts.kindOf(badKey.e) === 'account', 'no searches left and a wrong key are not tried again and are about our account');
+      assert([down, hourly, noFunds, badKey].every((x) => x.e && !x.e.message.includes('sk_serp') && x.e.message.startsWith('Google results: ')), 'the key, which SerpApi takes in the address, is in no error message');
+      const alarms = () => emails.filter((e) => /SerpApi needs attention/.test(e.subject)).length;
+      const siteOf = (id, text) => ({ id, keywords: [{ id: 'k1', text, questions: ['Best clinic for veneers in Antalya?'] }], project: { brand: 'Lumen Dental', domains: ['lumendental.com'], country: 'GB', language: 'en' } });
+      const sent = (text) => engineCalls.filter((c) => c.e === 'aio' && c.p === text).length;
+      const runAio = async (id, text) => { const run = await store.createRun(siteOf(id, text), { id: 'user_serp' }, ['aio'], 'manual', null, true); for (let i = 0; i < 4; i++) await jobsReal.workRun(run.id, Date.now() + 50000); const res = await store.results(run.id); await store.endRun(run.id); return res['k1.k|aio']; };
+      db.delete('alert:serpapi');
+      const alarmsBefore = alarms();
+      const flaky = await runAio('siteSerp1', 'veneers antalya SEDOWN-TWICE serp');
+      assert(flaky && flaky.ok && !flaky.none && flaky.mentioned && sent('veneers antalya SEDOWN-TWICE serp') === 3, 'a check: SerpApi fails twice and answers the third time, so the search is asked again and its answer is saved');
+      const month = new Date().toISOString().slice(0, 7);
+      const serpCount = () => parseInt(db.get('serp:' + month) || '0', 10);
+      const c0 = serpCount();
+      const lateRun = await runAio('siteSerp4', 'veneers antalya LATE serp check');
+      const c1 = serpCount();
+      const plainRun = await runAio('siteSerp5', 'veneers antalya serp check two');
+      assert(lateRun && lateRun.ok && !lateRun.none && c1 === c0 + 2 && plainRun && plainRun.ok && serpCount() === c1 + 1, 'an answer counts the SerpApi searches it took this month: two when Google sent its AI Overview late, one otherwise');
+      const empty = await runAio('siteSerp2', 'veneers antalya NORESULTS serp check');
+      assert(empty && empty.ok && empty.none && sent('veneers antalya NORESULTS serp check') === 1 && alarms() === alarmsBefore && !db.has('alert:serpapi'), 'a check: no results is asked once, saved as "no AI answer", and nobody is alarmed');
+      const broke = await runAio('siteSerp3', 'veneers antalya NOFUNDS serp check');
+      const mail = emails.filter((e) => /SerpApi needs attention/.test(e.subject)).pop();
+      assert(broke && broke.ok === false && broke.kind === 'account' && sent('veneers antalya NOFUNDS serp check') === 1 && alarms() === alarmsBefore + 1 && mail.text.includes('https://serpapi.com/dashboard') && !mail.text.includes('sk_serp'), 'a check: no searches left is asked once, and the owner is told where to look, without the key');
     }
     assert(alerts.engineText({ ok: false, err: 'Google results: You are not authorized to access this resource. See your login details here: https://app.dataforseo.com/api-access' }) === alerts.ENGINE_TEXT.account, 'older saved failures also show plain words');
     assert(alerts.publicText(Object.assign(new Error('The AI reply could not be read. Try again.'), { public: true }), 'x') === 'The AI reply could not be read. Try again.' && alerts.publicText(new Error('AI provider: You exceeded your current quota'), alerts.WRITING_TEXT) === alerts.WRITING_TEXT, 'only our own messages reach customers as they are');

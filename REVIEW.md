@@ -41,7 +41,7 @@ No schema-markup operation, no other `/beta` endpoint and no Custom Code API. Th
 | Suggestion on a page's Fix screen | `GET /v2/pages/{page_id}`, `GET /v2/pages/{page_id}/dom` | `pageForWriting` in `api/index.js`, `fixes.suggestMeta`, `fixes.suggestFaq` | Under the suggestion: "Suggestion written from this page as Webflow's API returned it", with the calls and the time |
 | A keyword's fixes | `GET /v2/pages/{page_id}`, `GET /v2/pages/{page_id}/dom` (or, for a new page, `GET /v2/pages/{page_id}/dom` of the home page and up to three more) | `handleKeywordPlan` in `api/index.js` | Under the fixes: "Written from this page as Webflow's API returned it", with the calls and the time |
 | Suggestion in the Designer panel | `GET /v2/pages/{page_id}`, `GET /v2/pages/{page_id}/dom` | `extSuggest` and `pageForWriting` in `api/index.js` | The answer of `/ext/suggest`: `pageId` and `api`; the panel says "Written by AI ... from this page as the Webflow API returned it (its SEO settings and its text)" |
-| Keyword ideas in Setup | `GET /v2/sites/{site_id}/pages` (to find the home page and its SEO settings) and `GET /v2/pages/{page_id}/dom` of the home page | `discoverFor` in `api/index.js` (called by `handleSetupSuggest`) | Setup, after **Suggest keywords from my site** |
+| Keyword ideas | `GET /v2/sites/{site_id}/pages` (to find the home page and its SEO settings) and `GET /v2/pages/{page_id}/dom` of the home page | `discoverFor` in `api/index.js` (called by `handleSetupSuggest` and `handleDiscover`) | Setup, after **Suggest keywords from my site**; Keyword ideas, after **Find keywords** |
 | The site's addresses and languages | `GET /v2/sites/{site_id}` | `store.refreshMeta`, `store.domainsOf` | Setup and Settings: "Read from Webflow" with the time and a Refresh button |
 
 Every call goes through one function, `request` in `api/_lib/webflow.js`, which counts it by endpoint for the screens above. The answers come from the authorized site's own token: the token stored for that site, decrypted on the server at the moment of the call. `node test/app.js` runs the whole app against a stand-in for Webflow and a stand-in for the customer's published website; the published website receives no request, and the list of every Webflow endpoint called is compared with the list in this file.
@@ -122,12 +122,12 @@ The server reads, checks and writes the primary locale only, and the web app say
 ## The backend
 
 - Every `/app/*` route needs a signed-in session and checks that the site belongs to that account. Forms are refused from other origins. `/cron/*` needs a secret. The billing webhook checks its signature.
-- The app requests only fixed addresses: Webflow's API, the AI providers, DataForSEO, Resend, Polar and its database. No address comes from user input.
+- The app requests only fixed addresses: Webflow's API, the AI providers, SerpApi, Resend, Polar and its database. No address comes from user input.
 - The app has no third-party code dependencies. Log lines pass through one function that takes out email addresses and anything long enough to be a token.
 
 ## What goes to other services
 
-- **AI engines** (OpenAI, Google, Anthropic, xAI) and **DataForSEO** get the user's keywords, the questions written for them and the market, to produce the answers that are measured.
+- **AI engines** (OpenAI, Google, Anthropic, xAI) get the user's keywords, the questions written for them and the market, to produce the answers that are measured. **SerpApi** gets the keyword itself with the market's country and language, to read Google AI Overviews and AI Mode for it, and Google's related searches when the user presses **Show related searches**.
 - **When the user asks for a suggestion**, the title, description and part of the text of that page, as the Webflow API returns them (at most 6,000 characters), go to one AI provider to write it.
 - Nothing else leaves. The privacy policy lists what is stored and for how long.
 
