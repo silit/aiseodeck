@@ -954,6 +954,7 @@ const getJ = (k) => { const v = db.get(k); return v ? JSON.parse(v) : null; };
     delete process.env.VERCEL_GIT_COMMIT_SHA;
     const r2 = await request(port, 'GET', '/version');
     assert(r.status === 200 && v.commit === '0123456789abcdef0123456789abcdef01234567' && v.source === 'https://github.com/silit/aiseodeck/tree/0123456789abcdef0123456789abcdef01234567' && JSON.parse(r2.body).commit === null, '/version names the commit of the public repository that is deployed, and where to read it');
+    assert(v.google === 'serpapi' && v.keywordData === 'dataforseo' && !r.body.includes('sk_serp') && !r.body.includes('"dl"'), '/version says where Google\'s AI answers and keyword data come from, and shows no key or login');
   }
 
   console.log('free plan limits on fixes');

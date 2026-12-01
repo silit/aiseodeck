@@ -1582,7 +1582,8 @@ module.exports = async function handler(req, res) {
     // a request can be read at that commit.
     if (path === '/version') {
       const sha = /^[0-9a-f]{7,40}$/.test(String(process.env.VERCEL_GIT_COMMIT_SHA || '')) ? process.env.VERCEL_GIT_COMMIT_SHA : null;
-      return json(res, 200, { app: 'AI SEO Deck', commit: sha, source: REPO_URL + (sha ? '/tree/' + sha : ''), environment: process.env.VERCEL_ENV || null });
+      // and where Google's AI answers and keyword data come from in this deployment (no key, no account)
+      return json(res, 200, { app: 'AI SEO Deck', commit: sha, source: REPO_URL + (sha ? '/tree/' + sha : ''), environment: process.env.VERCEL_ENV || null, google: engines.googleSource() || null, keywordData: kwLib.available() ? 'dataforseo' : null });
     }
     if (path === '/auth') return await handleAuth(req, res);
     if (path === '/callback') return await handleCallback(req, res);
