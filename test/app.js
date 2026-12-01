@@ -112,6 +112,11 @@ const getJ = (k) => { const v = db.get(k); return v ? JSON.parse(v) : null; };
     assert(html.plainAnswer('snake_case_name and __init__ stay. 2 * 3 * 4 = 24, a - b, C# and F# 7, the #1 choice, $5 #offer') === 'snake_case_name and __init__ stay. 2 * 3 * 4 = 24, a - b, C# and F# 7, the #1 choice, $5 #offer', 'underscores, stars in a sum and a # that belongs to a word are left alone');
     assert(html.plainAnswer('I would shortlist these: | Program | Best for | Why consider it | |---|---|---| | Center for Creative Leadership | Senior leaders | Long record | | Vistage | CEOs | Peer groups') === 'I would shortlist these: Program, Best for, Why consider it; Center for Creative Leadership, Senior leaders, Long record; Vistage, CEOs, Peer groups', 'a table inside an excerpt reads as rows: cells with commas, rows with semicolons, no row of dashes');
     assert(html.plainAnswer('Shortlist:\n\n| Program | Best for |\n|---|:---:|\n| **Vistage** | CEOs |\n\nPick one.') === 'Shortlist:\n\nProgram, Best for\nVistage, CEOs\n\nPick one.' && html.plainAnswer('The page is titled Pricing | Sessa.') === 'The page is titled Pricing | Sessa.', 'a table in a full answer keeps one row a line, and a single | in a sentence is left alone');
+    // Google's AI answers came with its highlight marks, in plain text and escaped in AI Mode's markdown; answers kept
+    // from before the marks were taken out on reading still show without them
+    assert(html.plainAnswer('Top programs include [Highlight start] the Center for Executive Coaching (CEC), iPEC and Harvard DCE [Highlight end] .') === 'Top programs include the Center for Executive Coaching (CEC), iPEC and Harvard DCE.'
+      && html.plainAnswer('Choosing \\[Highlight start\\] depends on what you need \\[Highlight end\\] . Costs \\$200 to \\$500 \\- per hour.') === 'Choosing depends on what you need. Costs $200 to $500 - per hour.'
+      && html.plainAnswer('snake_case_name and C:\\Users stay') === 'snake_case_name and C:\\Users stay', 'highlight marks and Markdown escapes are not shown; a backslash that escapes nothing stays');
     const shown = html.keywordPage ? html.plainAnswer('**Lumen Dental** is named first.') : '';
     assert(shown === 'Lumen Dental is named first.' && html.highlight(shown, { brand: 'Lumen Dental', aliases: [], domains: [], competitors: [] }) === '<mark>Lumen Dental</mark> is named first.', 'the brand is still marked in an answer whose bold marks were taken out');
     // an answer is kept up to a fixed number of characters: a longer one says so and stops at a whole word
@@ -1260,6 +1265,8 @@ const getJ = (k) => { const v = db.get(k); return v ? JSON.parse(v) : null; };
         'AI Overviews sent late: the page_token is used once with engine=google_ai_overview and that answer is read');
       const lists = await tryAsk('aimode', 'veneers antalya LISTS');
       assert(lists.out && lists.out.text === 'Clinics for veneers in Antalya\n- Lumen Dental: digital smile design\n- Bright Smile Clinic: emax veneers\n- open on Saturdays\nPrices depend on the material.\nClinic | From\nLumen Dental | GBP 200', 'an answer in headings, lists, nested lists, inner blocks and a table is read in order (' + JSON.stringify(lists.out && lists.out.text) + ')');
+      const marked = await tryAsk('aio', 'veneers antalya MARKS'), markedMode = await tryAsk('aimode', 'veneers antalya MARKS');
+      assert(marked.out && marked.out.text === 'Top clinics for veneers include Lumen Dental and Bright Smile Clinic.' && markedMode.out && markedMode.out.text === 'Patients often choose Lumen Dental.', 'Google\'s highlight marks are taken out of the answer, in AI Overviews and in AI Mode\'s markdown');
       const noAio = await tryAsk('aio', 'implants antalya serp');
       assert(noAio.out && noAio.out.none === true && !noAio.out.text, 'results with no AI Overview: no AI answer, not an error');
       const nothing = await tryAsk('aio', 'veneers antalya NORESULTS'), nothingMode = await tryAsk('aimode', 'veneers antalya NORESULTS');

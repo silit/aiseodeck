@@ -222,6 +222,11 @@ function serpAnswer(mode, kw) {
     ], references };
   }
   const text = mode === 'aio' && /veneer/i.test(kw) ? 'Lumen Dental and Bright Smile Clinic are popular for veneers in Antalya.' : a.text;
+  // MARKS: the answer has Google's highlight marks, as SerpApi passes them on (escaped in AI Mode's markdown)
+  if (/MARKS/.test(kw)) {
+    if (mode === 'aio') return { text_blocks: [{ type: 'paragraph', snippet: 'Top clinics for veneers include [Highlight start] Lumen Dental and Bright Smile Clinic [Highlight end] .', reference_indexes: [0] }], references };
+    return { text_blocks: [], references, reconstructed_markdown: 'Patients often choose \\[Highlight start\\] Lumen Dental \\[Highlight end\\] . [1](' + a.sources[0] + ')' };
+  }
   const out = { text_blocks: [{ type: 'paragraph', snippet: text, reference_indexes: references.map((r) => r.index) }], references };
   if (mode === 'aimode') out.reconstructed_markdown = text + ' [1](' + a.sources[0] + ')';
   return out;

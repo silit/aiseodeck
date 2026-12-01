@@ -3,7 +3,7 @@
 // light theme. Colors carry meaning everywhere: marker yellow = the brand was named, blue = the brand's site was
 // cited, rose = a rival took the place.
 const { PLANS, FREE, QUESTIONS } = require('./plans');
-const { LABEL, LONG, ORDER, ANSWER_KEPT, enabled: enginesOn, freeEngines } = require('./engines');
+const { LABEL, LONG, ORDER, ANSWER_KEPT, enabled: enginesOn, freeEngines, serpClean } = require('./engines');
 const { RULES: PAGE_RULES, LIMITS } = require('./health');
 const { engineCounts, verdict } = require('./analyze');
 const alerts = require('./alerts');
@@ -650,8 +650,11 @@ function plainTable(text) {
     .replace(/[ \t]*(?:\|[ \t]*){2,}/g, '; ')
     .replace(/[ \t]*\|[ \t]*/g, ', ');
 }
+// An answer as plain text: no Markdown marks, no escapes, and none of the highlight marks Google's AI answers came
+// with before they were taken out where the answers are read (answers kept from before still have them).
 function plainAnswer(text) {
-  return plainTable(String(text || ''))
+  return plainTable(serpClean(text))
+    .replace(/\\([!-/:-@[-`{-~])/g, '$1')
     .replace(/\[([^\]\n]{1,200})\]\((?:https?:\/\/|\/)[^)\s]*\)/g, '$1')
     .replace(/(^|[\s(])#{1,6}[ \t]+(?=\S)/g, '$1')
     .replace(/^([ \t]*)[*-][ \t]+(?=\S)/gm, '$1\u2022 ')
