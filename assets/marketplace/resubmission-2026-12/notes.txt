@@ -1,7 +1,16 @@
 Resubmission after the review of 30 November 2026 (ticket #1225904). Full notes with the evidence: https://github.com/silit/aiseodeck/blob/main/REVIEW.md
 
+SCOPE JUSTIFICATION (replaces the one on file; scopes unchanged)
+authorized_user:read: account, GET /v2/token/authorized_by; panel identity, POST /beta/token/resolve.
+sites:read: sites, addresses, languages, GET /v2/sites and GET /v2/sites/{site_id}.
+pages:read: Site health, GET /v2/sites/{site_id}/pages and GET /v2/pages/{page_id}/dom. AI suggestions (page fix, keyword fixes, Designer panel), GET /v2/pages/{page_id} and GET /v2/pages/{page_id}/dom.
+pages:write: Apply, PUT /v2/pages/{page_id} (seo.title, seo.description), unpublished, only on a click.
+cms:read: collection picker, GET /v2/sites/{site_id}/collections and GET /v2/collections/{collection_id}.
+cms:write: drafts, POST /v2/collections/{collection_id}/items with isDraft true, only on a click.
+No schema operation, no other beta endpoint, no Custom Code API, no request to a published website.
+
 WHY THE LAST REVIEW SAW OLD FILES
-The findings quote the panel source and the scope justification of our first submission (16 Nov): "Add FAQ schema", "reads your published pages" and the three schema operations are in nothing we sent on 25 Nov. Two facts on our side: for this app "Publish extension version" offers internal testing only, and in an App Update the form shows its scope justification field only when the scopes change. Ours did not change. So this time the review files name the installed version and its checksums, and the scope justification is below.
+The findings quote the panel source and the scope justification of our first submission (16 Nov): "Add FAQ schema", "reads your published pages" and the three schema operations are in nothing we sent on 25 Nov. Two facts on our side: for this app "Publish extension version" offers internal testing only, and in an App Update the form shows its scope justification field only when the scopes change. Ours did not change. So this time the review files name the installed version and its checksums, and the scope justification is above.
 
 1. REVIEW FILES = INSTALLED PANEL
 Panel version 2.1.1 is the version installed on the testing site (published for internal testing on 1 December 2026). The panel shows "AI SEO Deck panel 2.1.1" at the foot of every screen (demo video 2:36). The review ZIP holds its seven files byte for byte and a README ending with the SHA-256 of the bundle and of each file.
@@ -12,15 +21,6 @@ Preflight on these two files: RECEIPT (RESULT).
 
 2. SCHEMA
 No schema feature is active in the deployed build. Nothing reads or writes schema markup; the old routes answer 404. The only call outside /v2 is POST /beta/token/resolve, for the identity of the Designer panel.
-
-SCOPE JUSTIFICATION (replaces the one on file; scopes unchanged)
-authorized_user:read: account, GET /v2/token/authorized_by; panel identity, POST /beta/token/resolve.
-sites:read: sites, addresses, languages, GET /v2/sites and GET /v2/sites/{site_id}.
-pages:read: Site health, GET /v2/sites/{site_id}/pages and GET /v2/pages/{page_id}/dom. AI suggestions (page fix, keyword fixes, Designer panel), GET /v2/pages/{page_id} and GET /v2/pages/{page_id}/dom.
-pages:write: Apply, PUT /v2/pages/{page_id} (seo.title, seo.description), unpublished, only on a click.
-cms:read: collection picker, GET /v2/sites/{site_id}/collections and GET /v2/collections/{collection_id}.
-cms:write: drafts, POST /v2/collections/{collection_id}/items with isDraft true, only on a click.
-No schema operation, no other beta endpoint, no Custom Code API, no request to a published website.
 
 3. API-ONLY DATA
 Site health and every suggestion now show the Webflow API calls they came from, counted as they are sent (Site health: "The last read of your pages made these calls to Webflow's API and no other request"; under a suggestion: the calls and the time). https://aiseodeck.silitlabs.com/version names the deployed commit of our public repository, so the backend code can be read at that commit. Demo video 1:57 to 2:36: an unpublished change in Webflow appears in Site health and in a suggestion while the published page still shows the old value. The panel says only that its findings were "read from Webflow by Site health".
