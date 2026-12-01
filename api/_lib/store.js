@@ -354,6 +354,17 @@ async function takeCalls(n) {
   return true;
 }
 async function callsToday() { return parseInt((await kv.command('GET', 'calls:' + day())) || '0', 10) || 0; }
+// The SerpApi searches of this calendar month, as we count them (an answer counts the searches it took). SerpApi's free
+// plan has 250 a month, and counts only searches that succeed and none it answers from its cache, so this count is
+// never below SerpApi's own by much.
+async function addSerp(n) {
+  if (!(n > 0)) return 0;
+  const key = 'serp:' + monthOf();
+  const used = await kv.incrBy(key, n);
+  if (used === n) await kv.expire(key, 40 * 86400);
+  return used;
+}
+async function serpThisMonth() { return parseInt((await kv.command('GET', 'serp:' + monthOf())) || '0', 10) || 0; }
 
 /* ---------- audits, drafts, reports ---------- */
 // Site health results. Only what was read through the Webflow Data API counts: a record left by the version that
@@ -400,6 +411,6 @@ module.exports = {
   day, HISTORY_KEEP, RESULTS_KEEP,
   getUser, saveUser, findUserByEmail, createLoginToken, peekLoginToken, consumeLoginToken, loginRateOk, rateOk, allUserIds, saveOauthState, takeOauthState, dueForTokenCheck, tokenCheckAgainSoon, tokenCheckCursor, setTokenCheckCursor, TOKEN_CHECK_EVERY, ACCOUNT_KEEP_DAYS, ACCOUNT_KEEP_MS, newUser, addConnection, tokenOf, tokenForSite,
   primaryUrl, bareHost, domainsOf, localeOf, newSite, normalizeSite, refreshMeta, getSite, getSites, saveSite, updateSite, allSiteIds, deleteSite, enforceLimit, removeConnection, disconnectSites, keywordCount,
-  monthOf, usageOf, addUsage, SEARCH_ENGINES, createRun, getRun, saveRun, activeRunIds, takeTasks, requeue, tasksLeft, saveResult, results, resultCount, endRun, pushHistory, history, expireRun, takeCalls, callsToday,
+  monthOf, usageOf, addUsage, SEARCH_ENGINES, createRun, getRun, saveRun, activeRunIds, takeTasks, requeue, tasksLeft, saveResult, results, resultCount, endRun, pushHistory, history, expireRun, takeCalls, callsToday, addSerp, serpThisMonth,
   getAudit, saveAudit, getDraft, saveDraft, ensureReportToken, siteIdForReport, deleteReport, deleteUser, digestDone, lock, unlock
 };

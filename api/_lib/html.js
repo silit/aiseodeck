@@ -7,6 +7,11 @@ const { LABEL, LONG, ORDER, ANSWER_KEPT, enabled: enginesOn, freeEngines } = req
 const { RULES: PAGE_RULES, LIMITS } = require('./health');
 const { engineCounts, verdict } = require('./analyze');
 const alerts = require('./alerts');
+const kwLib = require('./keywords');
+// Search volumes and the keywords cited in AI Overviews come from keyword data (DataForSEO), which can be off. While
+// it is off, none of it is shown, also what an earlier lookup kept on a keyword or a list.
+const kwData = () => kwLib.available();
+const volOf = (x) => (x && x.volume != null && kwData() ? x.volume : null);
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const pct = (x) => Math.round((x || 0) * 100) + '%';
@@ -688,7 +693,7 @@ function rankGaps(site) {
     const lostTo = [...new Set(Object.values(s.lost || {}).flat())].slice(0, 2);
     const recent = !!(k.fixedAt && now - k.fixedAt < 14 * 86400000);
     const miss = kc.answered ? 1 - kc.named / kc.answered : 1;
-    const worth = Math.max(10, k.volume || 0) * miss * (lostTo.length ? 1.3 : 1) * (recent ? 0.2 : 1);
+    const worth = Math.max(10, volOf(k) || 0) * miss * (lostTo.length ? 1.3 : 1) * (recent ? 0.2 : 1);
     items.push({ k, kc, lostTo, recent, worth });
   }
   return items.sort((a, b) => b.worth - a.worth);
@@ -702,7 +707,7 @@ function deckTable(site, opts) {
   const running = opts.running || [];
   const app = opts.link !== false;
   // most searched first; keywords without data keep their order at the end
-  const kws = (site.keywords || []).map((k, i) => [k, i]).sort((a, b) => ((b[0].volume || -1) - (a[0].volume || -1)) || a[1] - b[1]).map((x) => x[0]);
+  const kws = (site.keywords || []).map((k, i) => [k, i]).sort((a, b) => ((volOf(b[0]) || -1) - (volOf(a[0]) || -1)) || a[1] - b[1]).map((x) => x[0]);
   const first = new Set(rankGaps(site).filter((g) => !g.recent).slice(0, 3).map((g) => g.k.id));
   const head = engines.map((e) => `<th scope="col" title="${esc(LONG[e] || e)}">${esc(LABEL[e] || e)}</th>`).join('')
     + locked.map((e) => `<th scope="col" class="lock" title="${esc(LONG[e] || e)}: paid plans">${LOCK} ${esc(LABEL[e] || e)}</th>`).join('');
@@ -716,7 +721,7 @@ function deckTable(site, opts) {
     const vis = s ? Math.round((s.vis || 0) * 100) : null;
     const kc = s ? engineCounts(s) : null;
     const name = app ? `<a href="${esc(kwHref(site, k))}">${esc(k.text)}</a>` : esc(k.text);
-    const sub = (k.volume != null ? `<span class="vol">${num(k.volume)} searches a month</span>` : '') + (k.page ? `<span class="sub">${esc(k.page)}</span>` : '');
+    const sub = (volOf(k) != null ? `<span class="vol">${num(volOf(k))} searches a month</span>` : '') + (k.page ? `<span class="sub">${esc(k.page)}</span>` : '');
     const cta = !app ? '' : `<td class="act">${first.has(k.id) ? `<a class="btn sm mark" href="${esc(kwHref(site, k))}">Fix this first</a>` : `<a class="btn sm" href="${esc(kwHref(site, k))}">Fix plan</a>`}</td>`;
     return `<tr><td class="k">${name}${sub}</td>${cells}
 <td class="nb">${kc && kc.answered ? `<b>${kc.named} of ${kc.answered}</b><span>engines</span>` : `<span>${checking ? 'Checking' : '-'}</span>`}</td>
@@ -724,7 +729,7 @@ function deckTable(site, opts) {
 <td class="tr r"><span class="trend">${s ? sparkline(s.trend) + delta(s.trend) : ''}</span></td>${cta}</tr>`;
   }).join('');
   const upsell = locked.length ? `<div class="upsell"><p><b>${plural(locked.length, 'more AI engine')}</b> answer for these keywords too: ${locked.map((e) => esc(LONG[e] || e)).join(', ')}.</p>${!app ? '' : opts.trialDays ? `<a class="btn mark sm" href="/app/start?plan=solo&amp;interval=monthly">Try all ${allEnginesCount()} free for ${opts.trialDays} days</a>` : '<a class="btn mark sm" href="/app/settings#plan">See every AI</a>'}</div>` : '';
-  return `<section class="deck" aria-labelledby="kt-title"><div class="tablehead"><h2 id="kt-title" style="font-size:16px">${app ? 'Your keywords, most searched first' : 'Keywords'}</h2>${marksLegend(engines)}</div><table class="kt"><thead><tr><th scope="col" class="l">Keyword</th>${head}<th scope="col" class="l" style="padding-left:12px">Named by</th><th scope="col" class="r">Visible</th><th scope="col" class="r">4 weeks</th>${app ? '<th scope="col"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Fix</span></th>' : ''}</tr></thead><tbody>${rows}</tbody></table></section>${upsell}`;
+  return `<section class="deck" aria-labelledby="kt-title"><div class="tablehead"><h2 id="kt-title" style="font-size:16px">${app ? ((site.keywords || []).some((k) => volOf(k) != null) ? 'Your keywords, most searched first' : 'Your keywords') : 'Keywords'}</h2>${marksLegend(engines)}</div><table class="kt"><thead><tr><th scope="col" class="l">Keyword</th>${head}<th scope="col" class="l" style="padding-left:12px">Named by</th><th scope="col" class="r">Visible</th><th scope="col" class="r">4 weeks</th>${app ? '<th scope="col"><span style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Fix</span></th>' : ''}</tr></thead><tbody>${rows}</tbody></table></section>${upsell}`;
 }
 
 function statStrip(site, history, limits) {
@@ -841,7 +846,7 @@ ${webflowDomains(site)}
 <section class="panel step stack"><h2><span>2</span>Your rivals</h2><p class="muted">Up to 5 businesses you compete with, one name per line. We show where the AI recommends them instead of you.</p>
 <div class="field"><label for="rivals" class="tiny muted" style="font-weight:600">Rivals</label><textarea id="rivals" name="rivals" placeholder="Brightline Studio&#10;Northfield Co">${esc(rivalLines(p))}</textarea></div></section>
 <section class="panel step stack"><h2><span>3</span>Keywords to track</h2><p class="muted">Your plan tracks ${plural(room, 'keyword')} here. Each keyword is asked the way people ask, on every AI engine in your plan. Ask for ideas, tick the ones that fit and add your own.</p>
-<div class="actions"><button class="btn sm" type="button" id="suggbtn">Suggest keywords from my site</button><span class="hint">Reads your home page through Webflow and sends its title, description and text to our AI provider for ideas. Monthly searches are Google data.</span></div>
+<div class="actions"><button class="btn sm" type="button" id="suggbtn">Suggest keywords from my site</button><span class="hint">Reads your home page through Webflow and sends its title, description and text to our AI provider for ideas.${opts.labs ? ' Monthly searches are Google data.' : ''}</span></div>
 <div id="sugg" class="picklist" aria-live="polite"></div>
 <div class="field"><label for="own">Your own keywords, one per line</label><textarea id="own" name="own" placeholder="crm for small business&#10;webflow agency in london">${esc(prefill.join('\n'))}</textarea></div>
 <div class="actions"><button class="btn mark" type="submit">Save and run the first check</button><a class="btn ghost" href="/app">Cancel</a></div></section>
@@ -930,9 +935,9 @@ function addKeywordForm(site, opts) {
 function addBox(site, d) {
   const disc = site.discover || {};
   const tracked = new Set((site.keywords || []).map((k) => k.text));
-  const ideas = (disc.cited || []).map((x) => Object.assign({ src: 'aio' }, x)).concat((disc.ideas || []).map((x) => Object.assign({ src: 'idea' }, x)))
+  const ideas = (kwData() ? disc.cited || [] : []).map((x) => Object.assign({ src: 'aio' }, x)).concat((disc.ideas || []).map((x) => Object.assign({ src: 'idea' }, x)))
     .filter((x) => x.keyword && !tracked.has(x.keyword)).slice(0, 5);
-  const chips = ideas.map((it) => `<form method="post" action="/app/keywords"><input type="hidden" name="id" value="${esc(site.id)}"><input type="hidden" name="text" value="${esc(it.keyword)}"><input type="hidden" name="back" value="keywords"><input type="hidden" name="source" value="${esc(it.src)}"><button class="idea" type="submit" title="Track ${esc(it.keyword)}">${PLUS}<span class="t">${esc(it.keyword)}</span>${it.volume != null ? `<span class="v">${num(it.volume)}</span>` : ''}</button></form>`).join('');
+  const chips = ideas.map((it) => `<form method="post" action="/app/keywords"><input type="hidden" name="id" value="${esc(site.id)}"><input type="hidden" name="text" value="${esc(it.keyword)}"><input type="hidden" name="back" value="keywords"><input type="hidden" name="source" value="${esc(it.src)}"><button class="idea" type="submit" title="Track ${esc(it.keyword)}">${PLUS}<span class="t">${esc(it.keyword)}</span>${volOf(it) != null ? `<span class="v">${num(volOf(it))}</span>` : ''}</button></form>`).join('');
   return `<section class="panel addbox" aria-labelledby="add-h"><h2 id="add-h" style="font-size:16px">Add keywords</h2>${addKeywordForm(site, { room: d.room, prefill: d.prefill })}
 <div class="ideas">${ideas.length ? `<span>Ideas for you</span>${chips}` : ''}<a class="small" href="${esc(siteHref(site, 'tab=discover'))}" style="font-weight:650">${ideas.length ? 'More ideas' : 'Find keyword ideas'}</a></div></section>`;
 }
@@ -947,7 +952,7 @@ function keywordsTab(site, d) {
 function gapAction(site) {
   return (g) => {
     const why = [];
-    if (g.k.volume) why.push(`${num(g.k.volume)} searches a month`);
+    if (volOf(g.k)) why.push(`${num(volOf(g.k))} searches a month`);
     why.push(g.kc.named ? `${g.kc.named} of ${plural(g.kc.answered, 'AI engine')} name you` : `None of the ${plural(g.kc.answered, 'AI engine')} name you`);
     if (g.lostTo.length) why.push(`${andList(g.lostTo)} named instead`);
     return {
@@ -984,7 +989,7 @@ function overviewTab(site, d) {
   const locked = d.locked || [];
   const running = !!(site.sched && site.sched.runId);
   const todo = nextActions(site, d);
-  const todoCard = `<section class="panel next-card" aria-labelledby="todo-h"><div class="card-head" style="margin:0"><h2 id="todo-h">Do these next</h2><p class="lead">${todo.length ? 'Ranked by searches and by how rarely AI names you.' : 'Nothing needs you right now.'}</p></div>${todo.length ? todoList(todo) : `<p class="lead">Most engines name you for every keyword. Add keywords to find new ground.</p><a class="btn sm" href="${esc(siteHref(site, 'tab=keywords'))}" style="justify-self:start">Add keywords</a>`}</section>`;
+  const todoCard = `<section class="panel next-card" aria-labelledby="todo-h"><div class="card-head" style="margin:0"><h2 id="todo-h">Do these next</h2><p class="lead">${todo.length ? (kwData() ? 'Ranked by searches and by how rarely AI names you.' : 'Ranked by how rarely AI names you, and whether it names a rival instead.') : 'Nothing needs you right now.'}</p></div>${todo.length ? todoList(todo) : `<p class="lead">Most engines name you for every keyword. Add keywords to find new ground.</p><a class="btn sm" href="${esc(siteHref(site, 'tab=keywords'))}" style="justify-self:start">Add keywords</a>`}</section>`;
   const gEngines = engines.some((e) => e === 'aio' || e === 'aimode');
   const lockRows = locked.map((e) => `<div class="engrow locked"><b>${LOCK} ${esc(LABEL[e] || e)}</b><span class="meter"></span><span class="v">Paid plans</span></div>`).join('');
   const lockLink = locked.length ? (d.trialDays ? `<a class="btn mark sm" href="/app/start?plan=solo&amp;interval=monthly" style="justify-self:start">Try all ${allEnginesCount()} engines free for ${d.trialDays} days</a>` : '<a class="btn mark sm" href="/app/settings#plan" style="justify-self:start">See every AI</a>') : '';
@@ -1028,21 +1033,26 @@ function trackButton(site, keyword, tracked, back, source) {
   return `<form method="post" action="/app/keywords"><input type="hidden" name="id" value="${esc(site.id)}"><input type="hidden" name="text" value="${esc(keyword)}"><input type="hidden" name="back" value="${esc(back)}"><input type="hidden" name="source" value="${esc(source || 'idea')}"><button class="track" type="submit" aria-label="Track ${esc(keyword)}">Track</button></form>`;
 }
 function relatedList(site, items, tracked, back, source) {
-  return `<ul class="rk">${items.map((it) => `<li><span class="kwt" title="${esc(it.keyword)}">${esc(it.keyword)}</span><span class="vol">${it.volume == null ? '' : num(it.volume) + ' a month'}</span>${trackButton(site, it.keyword, tracked.includes(it.keyword), back, source)}</li>`).join('')}</ul>`;
+  return `<ul class="rk">${items.map((it) => `<li><span class="kwt" title="${esc(it.keyword)}">${esc(it.keyword)}</span><span class="vol">${volOf(it) == null ? '' : num(volOf(it)) + ' a month'}</span>${trackButton(site, it.keyword, tracked.includes(it.keyword), back, source)}</li>`).join('')}</ul>`;
 }
 
 function discoverTab(site, d) {
+  d = d || {};
   const disc = site.discover || {};
   const tracked = (site.keywords || []).map((k) => k.text);
   const cited = disc.cited || [];
   const ideas = disc.ideas || [];
   const qs = ((site.latest && site.latest.topQueries) || []).map((q) => ({ keyword: q.q, volume: null })).filter((x) => x.keyword.length <= 80).slice(0, 12);
   const refresh = `<form method="post" action="/app/discover"><input type="hidden" name="id" value="${esc(site.id)}"><button class="btn sm" type="submit">${disc.at ? 'Look again' : 'Find keywords'}</button></form>`;
-  return `<div class="cols" style="align-items:start">
-<section class="panel stack"><div class="actions" style="justify-content:space-between"><h2>Cited in Google AI Overviews</h2>${refresh}</div>
+  // The keywords cited in AI Overviews and the monthly searches come from keyword data (DataForSEO), which can be off:
+  // then the tab shows the ideas and the AI's searches only, and says nothing of the rest.
+  const citedBox = d.labs ? `<section class="panel stack"><div class="actions" style="justify-content:space-between"><h2>Cited in Google AI Overviews</h2>${refresh}</div>
 <p class="small muted">Keywords where Google's AI Overviews already use your site as a source${disc.at ? `, found ${ago(disc.at)}` : ''}. Track them to see what the other AI engines say.</p>
 ${cited.length ? relatedList(site, cited, tracked, 'discover', 'aio') : `<p class="small muted">${disc.at ? (disc.error ? esc(alerts.KEYWORD_DATA_TEXT) : 'None found yet. Google cites sites that answer a search clearly on one page; the fixes on each keyword help.') : 'Press Find keywords to look it up.'}</p>`}</section>
-<section class="panel stack"><h2>Keyword ideas for your site</h2><p class="small muted">Searches people make when they look for what you sell, written from your homepage, with monthly searches when we have them.</p>
+` : '';
+  const ideasHead = d.labs ? '<h2>Keyword ideas for your site</h2>' : `<div class="actions" style="justify-content:space-between"><h2>Keyword ideas for your site</h2>${refresh}</div>`;
+  return `<div class="cols" style="align-items:start">
+${citedBox}<section class="panel stack">${ideasHead}<p class="small muted">Searches people make when they look for what you sell, written by AI from your homepage${d.labs ? ', with monthly searches when we have them' : ''}.</p>
 ${ideas.length ? relatedList(site, ideas, tracked, 'discover', 'idea') : `<p class="small muted">${disc.at ? 'No ideas came back this time.' : 'Press Find keywords to write ideas from your homepage.'}</p>`}</section>
 <section class="panel stack"><h2>What the AI searched for</h2><p class="small muted">The web searches the AI engines ran while answering for your keywords. These are the keywords that decide which pages get read.</p>
 ${qs.length ? relatedList(site, qs, tracked, 'discover', 'search') : '<p class="small muted">Appears after the first check.</p>'}</section></div>`;
@@ -1174,7 +1184,7 @@ function sitePage(user, site, d) {
     head = pageHead('Keywords', `Each keyword is checked on every AI engine in your plan. Open one for its fix plan.`, [], runControls(site, can));
     body = keywordsTab(site, d);
   } else if (tab === 'discover') {
-    head = back('keywords', 'Keywords') + pageHead('Keyword ideas', 'Searches worth tracking: the ones Google AI Overviews already cite you for, ideas from your homepage and what the AI searched for.');
+    head = back('keywords', 'Keywords') + pageHead('Keyword ideas', d.labs ? 'Searches worth tracking: the ones Google AI Overviews already cite you for, ideas from your homepage and what the AI searched for.' : 'Searches worth tracking: ideas from your homepage and what the AI searched for.');
     body = discoverTab(site, d);
   } else if (tab === 'insights') {
     head = back('overview', 'Overview') + pageHead('Rivals and sources', 'Where rivals win, how the AI describes you and the websites it relies on.');
@@ -1301,7 +1311,7 @@ function keywordPage(user, site, k, d) {
   const checkBtn = checking ? '' : `<form method="post" action="/app/keyword/check"><input type="hidden" name="id" value="${esc(site.id)}"><input type="hidden" name="k" value="${esc(k.id)}"><button class="btn" type="submit"${can.ok ? '' : ' disabled'}>Check again</button></form>`;
   const checkNote = !checking && !can.ok && can.why ? `<span class="tiny muted">${esc(can.why)}</span>` : (can.ok && can.left != null ? `<span class="tiny muted">${plural(can.left, 'keyword check')} left this month</span>` : '');
   const meta = [];
-  if (k.volume != null) meta.push(`<span>${num(k.volume)} searches a month</span>`);
+  if (volOf(k) != null) meta.push(`<span>${num(volOf(k))} searches a month</span>`);
   if (sum) meta.push(`<span>checked ${esc(ago(sum.at))}</span>`);
   meta.push(`<span>${plural((k.questions || []).length || 1, 'question')} on each chat engine</span>`);
   // which engine names you, in words under each mark
@@ -1317,7 +1327,7 @@ function keywordPage(user, site, k, d) {
   const searched = (sum && sum.queries || []).slice(0, 10).map((q) => ({ keyword: q, volume: null })).filter((x) => x.keyword.length <= 80);
   const related = d.related || null;
   const relBox = `<div class="cols" style="align-items:start"><section class="panel stack"><div><h2>What the AI searched for</h2><p class="small muted" style="margin-top:6px">The web searches the engines ran before answering.</p></div>${searched.length ? relatedList(site, searched, tracked, 'k:' + k.id, 'search') : '<p class="small muted">Appears after the first check.</p>'}</section>
-<section class="panel stack"><div><h2>Searches related to this keyword</h2><p class="small muted" style="margin-top:6px">What people search next on Google, most searched first.</p></div>${related ? (related.length ? relatedList(site, related, tracked, 'k:' + k.id, 'idea') : '<p class="small muted">No related searches found for this market.</p>') : `<form method="post" action="/app/keyword/related" class="actions"><input type="hidden" name="id" value="${esc(site.id)}"><input type="hidden" name="k" value="${esc(k.id)}"><button class="btn sm" type="submit"${d.labs ? '' : ' disabled'}>Show related searches</button>${d.labs ? '' : '<span class="tiny muted">Needs keyword data on the server.</span>'}</form>`}</section></div>`;
+<section class="panel stack"><div><h2>Searches related to this keyword</h2><p class="small muted" style="margin-top:6px">${d.relatedFrom === 'dataforseo' ? 'What people search next on Google, most searched first.' : 'The related searches Google shows for this keyword, in your market.'}</p></div>${related ? (related.length ? relatedList(site, related, tracked, 'k:' + k.id, 'idea') : '<p class="small muted">No related searches found for this market.</p>') : `<form method="post" action="/app/keyword/related" class="actions"><input type="hidden" name="id" value="${esc(site.id)}"><input type="hidden" name="k" value="${esc(k.id)}"><button class="btn sm" type="submit"${d.relatedFrom ? '' : ' disabled'}>Show related searches</button>${d.relatedFrom ? '' : '<span class="tiny muted">Related searches are not available right now.</span>'}</form>`}</section></div>`;
   // who the engines name for this keyword, you included
   const who = sum && sum.n ? [[site.project.brand || site.name, sum.m || 0, true]].concat((sum.rivals || []).slice(0, 4).map(([n, c]) => [n, c, false])) : [];
   const whoBox = who.length ? `<section class="panel stack"><h2>Who AI names here</h2><div class="rivalrows">${who.map(([n, c, own]) => `<div class="rivalrow${own ? ' own' : ''}"><div class="nm"><span>${esc(n)}${own ? ' <span class="youtag">You</span>' : ''}</span><span class="meter" aria-hidden="true"><i style="width:${Math.round((c / sum.n) * 100)}%"></i></span></div><span class="v">${c} of ${plural(sum.n, 'answer')}</span></div>`).join('')}</div></section>` : '';

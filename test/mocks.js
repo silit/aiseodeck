@@ -165,8 +165,67 @@ const ai = http.createServer(async (req, res) => {
     const items = mode === 'aio' && /implant/i.test(task.keyword) ? [{ type: 'organic', url: 'https://x.com' }] : [overview, { type: 'organic', url: 'https://x.com' }];
     return json(res, 200, { status_code: 20000, tasks: [{ status_code: 20000, cost: 0.0024, result: [{ keyword: task.keyword, items }] }] });
   }
+  // SerpApi, as serpapi.com/search.json answers (read on 1 December 2026): the key in the address; an AI Overview in
+  // engine=google, or a page_token for one more request (engine=google_ai_overview) when Google sends it late; AI Mode
+  // in engine=google_ai_mode. A word in the search chooses what happens: SEDOWN (503), SEDOWN-TWICE (503 twice, then an
+  // answer), NORESULTS (Google showed nothing), NOFUNDS (no searches left), HOURLY (too many searches this hour),
+  // BADKEY (a key SerpApi does not know), LATE (the overview comes through a page_token), LISTS (an answer in lists).
+  // engine=google also has Google's related searches: a query each, and one block of items ("People also search for").
+  if (u.pathname === '/search.json' && req.method === 'GET') {
+    const q = u.searchParams;
+    const engine = q.get('engine');
+    const ok = { search_metadata: { status: 'Success' } };
+    if (q.get('api_key') !== 'sk_serp') return json(res, 401, { error: 'Invalid API key. Your API key should be here: https://serpapi.com/manage-api-key' });
+    if (engine === 'google_ai_overview') {
+      const kw = serpTokens.get(q.get('page_token'));
+      engineCalls.push({ e: 'aio-more', p: kw || '', key: q.get('api_key') });
+      if (!kw) return json(res, 200, Object.assign({}, ok, { error: 'Google hasn\'t returned any results for this query.' }));
+      return json(res, 200, Object.assign({}, ok, { ai_overview: serpAnswer('aio', kw) }));
+    }
+    const mode = engine === 'google_ai_mode' ? 'aimode' : 'aio';
+    const kw = q.get('q') || '';
+    engineCalls.push({ e: mode, p: kw, gl: q.get('gl'), hl: q.get('hl'), device: q.get('device'), engine, key: q.get('api_key') });
+    const tries = serpTries['serpapi|' + mode + '|' + kw] = (serpTries['serpapi|' + mode + '|' + kw] || 0) + 1;
+    if (/BADKEY/.test(kw)) return json(res, 401, { error: 'Invalid API key. Your API key should be here: https://serpapi.com/manage-api-key' });
+    if (/SEDOWN-TWICE/.test(kw) ? tries <= 2 : /SEDOWN/.test(kw)) return json(res, 503, { error: 'The search could not be completed. Please try again later.' });
+    if (/NOFUNDS/.test(kw)) return json(res, 429, { error: 'Your account has run out of searches.' });
+    if (/HOURLY/.test(kw)) return json(res, 429, { error: 'Your account has reached its hourly searches limit. Please upgrade your plan or try again later.' });
+    if (/NORESULTS/.test(kw)) return json(res, 200, Object.assign({}, ok, { error: mode === 'aimode' ? 'Google AI Mode hasn\'t returned any results for this query.' : 'Google hasn\'t returned any results for this query.' }));
+    const organic = { organic_results: [{ position: 1, title: 'X', link: 'https://x.com' }] };
+    if (mode === 'aio' && !/NORELATED/.test(kw)) {
+      organic.related_searches = [
+        { block_position: 1, query: kw + ' cost', link: 'https://www.google.com/search?q=1' },
+        { block_position: 1, query: 'Best ' + kw.toUpperCase() + ' reviews?', link: 'https://www.google.com/search?q=2' },
+        { block_position: 2, items: [{ name: 'Lumen Dental clinic', link: 'https://www.google.com/search?q=3' }, { name: kw, link: 'https://www.google.com/search?q=4' }] },
+        { block_position: 1, query: kw + ' cost', link: 'https://www.google.com/search?q=5' }
+      ];
+    }
+    if (mode === 'aimode') return json(res, 200, Object.assign({}, ok, serpAnswer('aimode', kw)));
+    if (/implant/i.test(kw)) return json(res, 200, Object.assign({}, ok, organic)); // Google showed no AI Overview here
+    if (/LATE/.test(kw)) { const token = 'pt' + serpTokens.size; serpTokens.set(token, kw); return json(res, 200, Object.assign({}, ok, organic, { ai_overview: { page_token: token, serpapi_link: 'https://serpapi.com/search.json?engine=google_ai_overview&page_token=' + token } })); }
+    return json(res, 200, Object.assign({}, ok, organic, { ai_overview: serpAnswer('aio', kw) }));
+  }
   json(res, 404, { error: { message: 'mock ai: no route ' + u.pathname } });
 });
+// An AI answer as SerpApi shapes it: text blocks pointing at references; AI Mode also has the answer as markdown.
+// The words are the ones the stand-in for DataForSEO gives, so both ways read the same answer.
+const serpTokens = new Map();
+function serpAnswer(mode, kw) {
+  const a = answerFor(kw);
+  const references = a.sources.map((s, i) => ({ title: 'T', link: s, snippet: 'x', source: new URL(s).hostname, index: i }));
+  if (/LISTS/.test(kw)) {
+    return { text_blocks: [
+      { type: 'heading', snippet: 'Clinics for veneers in Antalya' },
+      { type: 'list', list: [{ title: 'Lumen Dental', snippet: 'digital smile design', reference_indexes: [0] }, { title: 'Bright Smile Clinic', snippet: 'emax veneers', list: [{ snippet: 'open on Saturdays' }] }] },
+      { type: 'expandable', text_blocks: [{ type: 'paragraph', snippet: 'Prices depend on the material.' }] },
+      { type: 'table', table: [['Clinic', 'From'], ['Lumen Dental', 'GBP 200']] }
+    ], references };
+  }
+  const text = mode === 'aio' && /veneer/i.test(kw) ? 'Lumen Dental and Bright Smile Clinic are popular for veneers in Antalya.' : a.text;
+  const out = { text_blocks: [{ type: 'paragraph', snippet: text, reference_indexes: references.map((r) => r.index) }], references };
+  if (mode === 'aimode') out.reconstructed_markdown = text + ' [1](' + a.sources[0] + ')';
+  return out;
+}
 
 /* ---- mock Resend ---- */
 const emails = [];

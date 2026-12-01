@@ -40,12 +40,25 @@ async function allowedKeywords(site, user, limits) {
   return Math.max(0, Math.min((site.keywords || []).length, left));
 }
 
+// Google AI Overviews and AI Mode come through SerpApi, whose plan has a number of searches a month. Scheduled checks
+// may use SERPAPI_SCHEDULED_SHARE of them (150 by default, of the free plan's 250); past that, a scheduled check asks
+// the other engines only, and the rest of the month stays for the checks people start (first checks, new keywords,
+// Check now and Check again), which are never held back.
+function scheduledShare() { const n = parseInt(process.env.SERPAPI_SCHEDULED_SHARE || '', 10); return n >= 0 ? n : 150; }
+async function enginesForRun(limits, reason) {
+  const list = engines.forLimits(limits);
+  if (reason !== 'scheduled' || engines.googleSource() !== 'serpapi' || !list.some((e) => store.SEARCH_ENGINES.includes(e))) return list;
+  if ((await store.serpThisMonth()) < scheduledShare()) return list;
+  log.info('[aiseodeck] scheduled check without Google: this month\'s SerpApi share for scheduled checks is used');
+  return list.filter((e) => !store.SEARCH_ENGINES.includes(e));
+}
+
 // opts.keywordIds: check only these keywords (a keyword check on demand, or keywords just added). While another
 // check of the site is running they wait and start right after it.
 async function startRun(site, user, reason, opts) {
   opts = opts || {};
   const limits = limitsFor(user);
-  const list = engines.forLimits(limits);
+  const list = await enginesForRun(limits, reason);
   if (!list.length) return { error: 'No AI engine is set up yet.' };
   const allowed = (site.keywords || []).slice(0, await allowedKeywords(site, user, limits));
   const only = opts.keywordIds ? allowed.filter((k) => opts.keywordIds.includes(k.id)) : allowed;
@@ -189,6 +202,7 @@ async function doTask(run, task, deadline) {
   const base = { p: uid, k: unit.k, q: unit.q, e: engine };
   try {
     const ans = await engines.ask(engine, unit.text, { country: run.project.country, language: run.project.language, timeoutMs });
+    if (ans.searches) await store.addSerp(ans.searches);
     if (ans.none) { // Google showed no AI answer for this search
       await store.saveResult(run.id, field, Object.assign(base, { ok: true, none: true, at: Date.now(), ms: ans.ms, model: ans.model }));
       return 'ok';
@@ -200,7 +214,7 @@ async function doTask(run, task, deadline) {
     // a timeout caused by our own short time window is not the engine's fault: try again without counting it
     if (e.message === 'timed out' && timeoutMs < 40000) { await store.requeue(run.id, windowRetry(uid, engine, attempt)); return 'retry'; }
     // a refused account (credit ran out, key stopped working) tells the owner and is not tried again in this check
-    const kind = await alerts.report(alerts.ENGINE_SERVICE[engine] || engine, e, 'answers from ' + (engines.LABEL[engine] || engine));
+    const kind = await alerts.report(alerts.serviceOf(engine), e, 'answers from ' + (engines.LABEL[engine] || engine));
     if (e.retry && kind !== 'account' && attempt + 1 < MAX_ATTEMPTS) { await store.requeue(run.id, uid + '|' + engine + '|' + (attempt + 1)); return 'retry'; }
     await store.saveResult(run.id, field, Object.assign(base, { ok: false, at: Date.now(), kind, err: String(e.message || e).slice(0, 200) }));
     return 'failed';
@@ -422,4 +436,4 @@ async function tick(opts) {
   return out;
 }
 
-module.exports = { tick, startRun, workRun, maybeFinish, finishRun, runAudit, scheduleDue, accessRemoved, checkConnections, leftBehind, removedNotice, allowedKeywords, digestHtml, canStartTask, windowRetry, FULL_WINDOW_MS };
+module.exports = { tick, startRun, enginesForRun, workRun, maybeFinish, finishRun, runAudit, scheduleDue, accessRemoved, checkConnections, leftBehind, removedNotice, allowedKeywords, digestHtml, canStartTask, windowRetry, FULL_WINDOW_MS };

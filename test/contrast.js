@@ -55,6 +55,8 @@ const cookiesFrom = (res) => (res.headers['set-cookie'] || []).map((c) => c.spli
     ANTHROPIC_API_KEY: 'ak', ANTHROPIC_API_BASE: 'http://127.0.0.1:' + aiPort,
     XAI_API_KEY: 'xk', XAI_API_BASE: 'http://127.0.0.1:' + aiPort + '/xai',
     DATAFORSEO_LOGIN: 'dl', DATAFORSEO_PASSWORD: 'dp', DATAFORSEO_API_BASE: 'http://127.0.0.1:' + aiPort,
+    // Google AI Overviews and AI Mode come through SerpApi, as in production; keyword data stays with DataForSEO
+    SERPAPI_API_KEY: 'sk_serp', SERPAPI_API_BASE: 'http://127.0.0.1:' + aiPort,
     POLAR_ACCESS_TOKEN: 'polar_oat', POLAR_API_BASE: 'http://127.0.0.1:' + polarPort, POLAR_WEBHOOK_SECRET: 'whsec_' + Buffer.from('polar-secret-key').toString('base64')
   });
 

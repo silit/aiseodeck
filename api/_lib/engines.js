@@ -1,15 +1,15 @@
 'use strict';
 // AI answer engines. Each one gets the question exactly as a person would type it, with live web search on,
 // and returns { text, sources: [{ url, title, host }], queries: [what the AI searched for], model }.
-// Google AI Overviews and AI Mode come from the live Google results (DataForSEO); when Google shows no
-// AI answer for a question the engine returns { none: true }.
+// Google AI Overviews and AI Mode come from the live Google results: through SerpApi when SERPAPI_API_KEY is set,
+// otherwise through DataForSEO. When Google shows no AI answer for a question the engine returns { none: true }.
 // An engine is on when its key is set. ENGINES=openai,aio limits the list. Perplexity is kept for a later release
 // and stays off until PERPLEXITY_ENABLED=1 is set, whatever its key.
 
 const ORDER = ['openai', 'aio', 'aimode', 'gemini', 'perplexity', 'claude', 'grok'];
 const LABEL = { openai: 'ChatGPT', aio: 'AI Overviews', aimode: 'AI Mode', gemini: 'Gemini', perplexity: 'Perplexity', claude: 'Claude', grok: 'Grok' };
 const LONG = { openai: 'ChatGPT', aio: 'Google AI Overviews', aimode: 'Google AI Mode', gemini: 'Gemini', perplexity: 'Perplexity', claude: 'Claude', grok: 'Grok' };
-const KEY = { openai: 'OPENAI_API_KEY', aio: 'DATAFORSEO_LOGIN', aimode: 'DATAFORSEO_LOGIN', gemini: 'GEMINI_API_KEY', perplexity: 'PERPLEXITY_API_KEY', claude: 'ANTHROPIC_API_KEY', grok: 'XAI_API_KEY' };
+const KEY = { openai: 'OPENAI_API_KEY', gemini: 'GEMINI_API_KEY', perplexity: 'PERPLEXITY_API_KEY', claude: 'ANTHROPIC_API_KEY', grok: 'XAI_API_KEY' };
 // How many calls to one engine may run at the same time (stays under each provider's rate limits)
 const PARALLEL = { openai: 4, aio: 4, aimode: 4, gemini: 3, perplexity: 2, claude: 2, grok: 2 };
 // How much of an answer the app keeps: an excerpt of this many characters (the privacy policy names the number).
@@ -23,9 +23,17 @@ const FREE_COUNT = 3;
 const env = (k, d) => String(process.env[k] || d || '').trim();
 const base = (k, d) => env(k, d).replace(/\/+$/, '');
 
+// Where Google AI Overviews and AI Mode are read: 'serpapi' when its key is set, 'dataforseo' when its login is, '' when
+// neither is.
+function googleSource() {
+  if (env('SERPAPI_API_KEY')) return 'serpapi';
+  return env('DATAFORSEO_LOGIN') && env('DATAFORSEO_PASSWORD') ? 'dataforseo' : '';
+}
+// An engine can be asked when the service behind it is set up.
+function isSetUp(e) { return e === 'aio' || e === 'aimode' ? !!googleSource() : !!env(KEY[e]); }
 function enabled() {
   const only = env('ENGINES').toLowerCase().split(',').map((x) => x.trim()).filter(Boolean);
-  return ORDER.filter((e) => env(KEY[e]) && (!OPT_IN[e] || env(OPT_IN[e]) === '1') && (e !== 'aio' && e !== 'aimode' || env('DATAFORSEO_PASSWORD')) && (!only.length || only.includes(e)));
+  return ORDER.filter((e) => isSetUp(e) && (!OPT_IN[e] || env(OPT_IN[e]) === '1') && (!only.length || only.includes(e)));
 }
 // The engines of the free plan, in order (ChatGPT, Google AI Overviews and Gemini while Perplexity is off)
 function freeEngines() {
@@ -221,7 +229,7 @@ async function claude(prompt, opts) {
   return out;
 }
 
-/* ---- Google AI Overviews and AI Mode: live Google results through DataForSEO ---- */
+/* ---- Google AI Overviews and AI Mode: live Google results through SerpApi or DataForSEO ---- */
 // Google Ads location codes for the markets offered in setup
 // The same countries in words, for the report's own sentences and for the engine that is told in words (Gemini).
 const COUNTRY_NAME = { US: 'the United States', GB: 'the United Kingdom', IE: 'Ireland', CA: 'Canada', AU: 'Australia', DE: 'Germany', FR: 'France', NL: 'the Netherlands', ES: 'Spain', IT: 'Italy', TR: 'Turkey', AE: 'the United Arab Emirates', SA: 'Saudi Arabia', PL: 'Poland', SE: 'Sweden', IN: 'India', BR: 'Brazil', MX: 'Mexico' };
@@ -266,11 +274,106 @@ async function googleAi(kind, prompt, opts) {
   return out;
 }
 
-const RUN = { openai, aio: (p, o) => googleAi('aio', p, o), aimode: (p, o) => googleAi('aimode', p, o), gemini, perplexity, claude, grok };
+/* SerpApi (serpapi.com/search): engine=google for AI Overviews, engine=google_ai_mode for AI Mode. Read on 1 December
+   2026 at serpapi.com/google-ai-mode-api and serpapi.com/blog/understanding-ai-overview-data-from-serpapi.
+   - Google can send an AI Overview a moment after its results; SerpApi then answers with a page_token for one more
+     request (engine=google_ai_overview), which counts as one more search.
+   - "Google hasn't returned any results for this query" (and the same for AI Mode) is not an error: Google showed
+     nothing, so there is no AI answer.
+   - SerpApi takes its key in the address, so the address is never put into an error or a log line. */
+// Google's country codes are ISO codes except the United Kingdom, which Google calls uk.
+const GL = { GB: 'uk' };
+async function serpapi(params, opts) {
+  const query = new URLSearchParams(Object.assign({}, params, { api_key: env('SERPAPI_API_KEY') }));
+  let res;
+  try {
+    res = await fetch(base('SERPAPI_API_BASE', 'https://serpapi.com') + '/search.json?' + query.toString(), { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(opts.timeoutMs || 45000) });
+  } catch (e) {
+    throw new EngineError(e && e.name === 'TimeoutError' ? 'timed out' : 'network error', 0, true);
+  }
+  const text = await res.text();
+  let d = null;
+  try { d = text ? JSON.parse(text) : null; } catch (e) { d = null; }
+  const msg = String((d && d.error) || '').replace(/\s+/g, ' ').slice(0, 200);
+  if (/hasn['’]t returned any results/i.test(msg)) return { none: true };
+  if (res.ok && d && !msg) return d;
+  const st = res.status;
+  // 429 is SerpApi's answer both to too many searches in an hour, which passes, and to an account with no searches
+  // left, which the owner has to look at. A wrong key (401) and a blocked account (403) are about our account too.
+  const ours = /run out of searches|no searches left|plan (has )?expired|account (is |has been )?(disabled|deleted|blocked|suspended)/i.test(msg) || st === 401 || st === 403;
+  const err = new EngineError('Google results: ' + (msg || 'HTTP ' + st), st, !ours && (st === 429 || st >= 500));
+  if (ours) err.kind = 'account';
+  throw err;
+}
+// The lines of an AI answer as SerpApi gives it: paragraphs and headings, then list items (with their titles),
+// nested lists, the blocks inside a block, and table rows, in order.
+function serpLines(blocks, lines, bullet) {
+  for (const b of Array.isArray(blocks) ? blocks : []) {
+    if (!b || typeof b !== 'object') continue;
+    const own = [b.title, b.snippet].filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim()).join(': ');
+    if (own) lines.push((bullet ? '- ' : '') + own);
+    if (Array.isArray(b.list)) serpLines(b.list, lines, true);
+    if (Array.isArray(b.text_blocks)) serpLines(b.text_blocks, lines, false);
+    if (Array.isArray(b.table)) for (const row of b.table) if (Array.isArray(row)) lines.push(row.map((c) => String(c)).join(' | '));
+  }
+  return lines;
+}
+function readSerpAnswer(a, out) {
+  if (!a || typeof a !== 'object') return false;
+  const md = typeof a.reconstructed_markdown === 'string' ? a.reconstructed_markdown : '';
+  out.text = (md || serpLines(a.text_blocks, []).join('\n')).replace(/\[(\d+)\]\([^)]*\)/g, '').trim();
+  for (const r of Array.isArray(a.references) ? a.references : []) if (r && r.link) addSource(out.sources, r.link, r.title);
+  return !!out.text;
+}
+// The search as Google gets it, for the country and language of the site. The Google results of a keyword's AI
+// Overview and its related searches are the same request, so the one sent second within an hour is answered from
+// SerpApi's cache, which counts no search.
+const serpQ = (text) => String(text || '').replace(/\s+/g, ' ').trim().slice(0, 700);
+function serpWhere(opts) {
+  const country = /^[A-Z]{2}$/.test((opts && opts.country) || '') ? opts.country : 'US';
+  return { gl: GL[country] || country.toLowerCase(), hl: /^[a-z]{2}$/.test((opts && opts.language) || '') ? opts.language : 'en' };
+}
+const googleResults = (q, opts) => serpapi(Object.assign({ engine: 'google', q: serpQ(q), device: 'desktop' }, serpWhere(opts)), opts);
+// out.searches: how many SerpApi searches the answer took (one more when Google sent its AI Overview late).
+async function googleAiSerpapi(kind, prompt, opts) {
+  const out = { text: '', sources: [], consulted: [], queries: [], model: kind === 'aio' ? 'google-ai-overview' : 'google-ai-mode', searches: 1 };
+  if (kind === 'aio') {
+    const d = await googleResults(prompt, opts);
+    let a = d.none ? null : d.ai_overview;
+    if (a && a.page_token && !(Array.isArray(a.text_blocks) && a.text_blocks.length)) {
+      out.searches = 2;
+      const more = await serpapi({ engine: 'google_ai_overview', page_token: a.page_token }, opts);
+      a = more.none ? null : more.ai_overview;
+    }
+    if (!readSerpAnswer(a, out)) out.none = true;
+  } else {
+    const d = await serpapi(Object.assign({ engine: 'google_ai_mode', q: serpQ(prompt) }, serpWhere(opts)), opts);
+    if (d.none || !readSerpAnswer(d, out)) out.none = true;
+  }
+  return out;
+}
+// The related searches Google shows under the results for a keyword, in Google's order, as SerpApi gives them:
+// related_searches[].query, and the names in a block of items ("People also search for").
+async function googleRelated(keyword, opts) {
+  const d = await googleResults(keyword, opts || {});
+  const out = [];
+  for (const r of d.none || !Array.isArray(d.related_searches) ? [] : d.related_searches) {
+    if (!r || typeof r !== 'object') continue;
+    if (typeof r.query === 'string') out.push(r.query);
+    for (const it of Array.isArray(r.items) ? r.items : []) {
+      const name = it && (typeof it.query === 'string' ? it.query : typeof it.name === 'string' ? it.name : '');
+      if (name) out.push(name);
+    }
+  }
+  return out;
+}
+const googleAnswer = (kind) => (p, o) => (googleSource() === 'serpapi' ? googleAiSerpapi(kind, p, o) : googleAi(kind, p, o));
+
+const RUN = { openai, aio: googleAnswer('aio'), aimode: googleAnswer('aimode'), gemini, perplexity, claude, grok };
 
 async function ask(engine, prompt, opts) {
   if (!RUN[engine]) throw new EngineError('unknown engine ' + engine, 0, false);
-  if (!env(KEY[engine])) throw new EngineError(LABEL[engine] + ' is not set up', 0, false);
+  if (!isSetUp(engine)) throw new EngineError(LABEL[engine] + ' is not set up', 0, false);
   const started = Date.now();
   const out = await RUN[engine](String(prompt).slice(0, 1000), opts || {});
   out.ms = Date.now() - started;
@@ -280,4 +383,4 @@ async function ask(engine, prompt, opts) {
   return out;
 }
 
-module.exports = { ORDER, LABEL, LONG, PARALLEL, FREE, OPT_IN, LOCATION, COUNTRY_NAME, ANSWER_KEPT, enabled, freeEngines, forLimits, lockedFor, ask, hostOf, EngineError };
+module.exports = { ORDER, LABEL, LONG, PARALLEL, FREE, OPT_IN, LOCATION, COUNTRY_NAME, ANSWER_KEPT, enabled, freeEngines, forLimits, lockedFor, ask, hostOf, googleSource, googleRelated, EngineError };

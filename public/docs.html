@@ -48,7 +48,7 @@ mark{background:var(--mark);color:#1B1600;padding:0 3px;border-radius:3px}
 <ol>
 <li><b>Your brand.</b> The name we look for in AI answers, other names, your market and the language of your keywords. The page shows the addresses of your site as read from Webflow, with the time they were read and a <b>Refresh from Webflow</b> button. An answer that links to one of these addresses counts as a citation.</li>
 <li><b>Your rivals.</b> Up to five businesses you compete with, by name. We show where AI names them instead of you.</li>
-<li><b>Your keywords.</b> Type your own, or press <b>Suggest keywords from my site</b>. That button reads your home page through Webflow and sends its title, description and text to our AI provider for ideas; it also lists the keywords where Google's AI Overviews already cite your site. Monthly searches are Google data from DataForSEO.</li>
+<li><b>Your keywords.</b> Type your own, or press <b>Suggest keywords from my site</b>. That button reads your home page through Webflow and sends its title, description and text to our AI provider, which writes keyword ideas from it.</li>
 </ol>
 <p>Saving the setup starts the first check. You can change everything later in the site's Settings.</p>
 
@@ -56,7 +56,7 @@ mark{background:var(--mark);color:#1B1600;padding:0 3px;border-radius:3px}
 <p>People ask AI assistants long questions, while the assistants search the web with short keywords before they answer. So every keyword is checked both ways:</p>
 <ul>
 <li><b>ChatGPT, Gemini, Claude and Grok</b> get two questions a customer would ask about the keyword, written in your language, through their official APIs with live web search on. You can read and edit the questions on the keyword's page.</li>
-<li><b>Google AI Overviews and AI Mode</b> get the keyword itself, from live Google results for your country and language.</li>
+<li><b>Google AI Overviews and AI Mode</b> get the keyword itself, from live Google results for your country and language, which we read through SerpApi.</li>
 </ul>
 <p>On paid plans that is 10 AI answers per keyword, every week. The free plan checks each keyword once a month on ChatGPT, Google AI Overviews and Gemini (5 answers). For every answer we record whether your brand is named, its place among the brands you track, whether your site is cited as a source, which rivals are named, which websites are cited and what the AI searched for.</p>
 <p><b>Visible</b> is the share of answers that name you. AI answers vary between runs and people, so read it as a trend across weeks, not as a promise about a single answer.</p>
@@ -72,7 +72,7 @@ mark{background:var(--mark);color:#1B1600;padding:0 3px;border-radius:3px}
 <li><b>The answer:</b> yes, sometimes or no, how many engines name you, your visibility over time and the rivals named instead.</li>
 <li><b>What each engine said:</b> every answer, with your brand <mark>marked</mark>, the sources it cited and the searches it ran.</li>
 <li><b>Your fix plan:</b> the page that should win the keyword (matched from your pages by Site health, or chosen by you), a new title and description for it, answers to the questions behind the keyword, and the websites the AI relies on for this keyword.</li>
-<li><b>Related keywords:</b> the searches the AI ran and Google's related searches, with monthly searches. Track any of them in one click.</li>
+<li><b>Related keywords:</b> the searches the AI ran, and the related searches Google shows for the keyword when you press <b>Show related searches</b>. Track any of them in one click.</li>
 </ul>
 <h3>Title and description</h3>
 <p>Press <b>Write the fixes</b>. AI SEO Deck reads the page from Webflow at that moment and an AI provider writes a title and a description from it. The plan then shows two sides: <b>Now in Webflow</b>, with the time the values were read, and <b>Suggested</b>, which you can edit. Nothing is written until you press <b>Apply to Webflow</b>. Just before writing, the app checks that the page in Webflow still has the values you were shown. If someone changed the page in the meantime, nothing is written and the new values are shown.</p>
@@ -82,8 +82,8 @@ mark{background:var(--mark);color:#1B1600;padding:0 3px;border-radius:3px}
 <p>If no page fits a keyword, choose <b>A new page in the CMS</b>. AI SEO Deck drafts a title, an intro and answers from what your site already says, and adds it to the collection you choose as one draft item.</p>
 <p>Applying to Webflow is part of the paid plans. On the free plan you can read and copy every suggestion.</p>
 
-<h2 id="discover">5. Discover</h2>
-<p>The keywords where Google's AI Overviews cite your site, keyword ideas for your site and the searches the AI ran for your keywords. Only the keywords you track count toward your plan.</p>
+<h2 id="discover">5. Keyword ideas</h2>
+<p>Keyword ideas written by AI from your home page, as the Webflow API returns it, and the searches the AI ran for your keywords. Press <b>Find keywords</b> for ideas, and <b>Look again</b> later for new ones. Only the keywords you track count toward your plan.</p>
 
 <h2 id="rivals">6. Rivals and sources</h2>
 <ul>
@@ -187,7 +187,7 @@ mark{background:var(--mark);color:#1B1600;padding:0 3px;border-radius:3px}
 <tr><td>The panel in the Designer</td><td>Designer API: the open page, its name, path, title and description, <code>setTitle</code>, <code>setDescription</code>, <code>getIdToken</code></td><td></td></tr></table></div>
 
 <h2 id="data">15. Your data and the services we use</h2>
-<p>Your keywords and the questions written for them go to the AI engines to get answers. When you ask for a suggestion, the title, description and text of that page, as Webflow returns them, go to an AI provider to write it. Keyword data comes from DataForSEO. Payments are handled by Polar. The <a href="/privacy">privacy policy</a> lists what is stored, for how long and where it goes.</p>
+<p>Your keywords and the questions written for them go to the AI engines to get answers. When you ask for a suggestion, the title, description and text of that page, as Webflow returns them, go to an AI provider to write it. Google AI Overviews, AI Mode and Google's related searches are read through SerpApi. Payments are handled by Polar. The <a href="/privacy">privacy policy</a> lists what is stored, for how long and where it goes.</p>
 
 <h2 id="support">Support</h2>
 <p>Write to <a href="mailto:info@silitlabs.com">info@silitlabs.com</a>. We answer within one business day.</p>

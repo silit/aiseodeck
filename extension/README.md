@@ -21,7 +21,7 @@ There is no `package.json` and no lockfile, because the extension has no code de
 
 1. In our repository the files are in `extension/`: `webflow.json`, and the folder `public/` with `index.html`, `app.css` and `app.js`.
 2. From `extension/` we run `npx @webflow/webflow-cli extension bundle`.
-3. The CLI writes `bundle.zip` with `webflow.json`, the three files of `public/` at its root, and the folder `fonts/`. That file is uploaded in the settings of the app, and the same file is the version installed on the testing site.
+3. The CLI writes `bundle.zip` with `webflow.json`, the three files of `public/` at its root, and the folder `fonts/`. That file is uploaded with "Publish extension version" in the settings of the app (for this app the only choice is internal testing), which is what installs it on the testing site.
 4. This review ZIP is made from the files inside that `bundle.zip`, plus this README (`node scripts/package-extension.js` in our repository, which also checks that the seven files are the same bytes as the source and that the bundle is under 5 MB).
 
 ## What the panel does

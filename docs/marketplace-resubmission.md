@@ -1,6 +1,6 @@
-# Webflow Marketplace: the rejection of 23 November 2026 and the way to an approval
+# Webflow Marketplace: the reviews of 23 and 30 November 2026 and the way to an approval
 
-**Resubmitted on 25 November 2026 at 10:49 (Europe/Istanbul).** Reference ID `c9a4039e-4b94-4ad1-81a1-10cc77f4c3a8`; Webflow's ticket for this submission is #1225904 (email of 10:51 to info@silitlabs.com: "No action required at the moment"). The review and its outcome come on that thread. What follows is the record of how the build got there; the end of the log and "Where it stands" say what is open.
+**Rejected again on 30 November 2026 at 23:51 (Europe/Istanbul), ticket #1225904.** Section 9 below has the review, what caused it and the work that answers it. Sections 1 to 8 are the record of the first rejection (23 November) and the resubmission of 25 November.
 
 Working notes for the resubmission of AI SEO Deck. Everything here was read on 23 November 2026: the review email (ticket #1221544, in the info@silitlabs.com mailbox), the Marketplace Guidelines, the submission requirements and the API reference. Read the sources again before resubmitting: Webflow says the guidelines and the form changed recently.
 
@@ -300,3 +300,36 @@ The steps as they were planned (1 to 5 are done)
 6. Texts: `public/docs.html`, `public/privacy.html`, `public/terms.html`, `public/index.html`, listing copy, `REVIEW.md` (it still says page writes name the primary locale: they do not, Webflow refuses a primary locale id and writes the primary locale when none is named, see commit b71d7d5), `README.md`.
 7. The report leaves for its own repository and project.
 
+
+## 9. The review of 30 November 2026 (ticket #1225904) and the second resubmission
+
+Outcome: rejected. "We stopped before completing functional testing because the review files do not account for the installed panel's behavior and the prior schema finding remains unresolved." The carousel images, the listing (prerequisites, setup inputs, the named guide, USD prices) and the guide (the Designer workflow, domains from Webflow) passed. "Live onboarding remains unverified."
+
+| # | Finding | What it asks |
+| --- | --- | --- |
+| 1 | Submit review files that match the installed Designer extension. The installed panel shows "Refresh in Site health" and "Read this page again"; the submitted source has neither. | The exact source files of the production bundle installed on the testing site, the bundle version, and the Preflight receipt for it. |
+| 2 | The beta schema dependency and the scope justification. "Your resubmission still lists three beta schema-markup operations"; "the submitted Designer source also exposes Add FAQ schema". | Confirm which schema features are active in the deployed build; remove any dependency on the beta schema routes; make the scope justification, review files, listing and documentation consistent. `/beta/token/resolve` is fine: Webflow documents it for Designer identity. |
+| 3 | Substantiate the audit's API-only implementation. The scope justification omits `GET /v2/pages/:page_id/dom`; the submitted panel still says the audit reads published pages; "The backend's data retrieval remains unverified." | Update the scope justification and the panel copy; identify the official API sources for Site health and AI suggestions; demonstrate that these workflows use the authorized site's API data. |
+| 4 | Keep Designer Apply bound to the page the user selected. A pending suggestion can populate the editor after a page change; Apply reads the shared page reference separately for each write. | Bind each suggestion and Apply to the page where it started; verify that switching pages during either cannot change the write target; demonstrate the paid Apply on a static page and show both values in Webflow's SEO settings. |
+
+What caused findings 1 to 3. The findings quote our first submission (16 November): "Add FAQ schema" and "It reads your published pages and lists the fixes for each one" are in the panel of 15 November and in no file we sent on 25 November; the `review.zip` of 25 November (SHA-256 `06d32b2f…`) has "Refresh in Site health" and "Read this page again" and no schema code (checked on 1 December). Two facts found on 1 December:
+
+1. In the app's settings, "Publish extension version" offers "Publish for internal testing (Workspace only)" and, greyed out, "Submit an App before publishing a Designer Extension for review". The form's confirmation page speaks of "Publish > Upload Bundle for Review in your app settings"; that choice does not exist for this app. Version history lists the four uploads (15 November three times, 24 November) by date and notes, with no version number.
+2. The form's own code (read on 1 December) shows its scope justification field in an App Update only when the scopes differ from the ones loaded with "Load Existing App Data" (`r9 = () => !_(appScopes, loadedScopes)`), and sends an empty justification otherwise. Our scopes did not change, so the justification of the first submission, which listed the three schema operations and not `/dom`, stayed on file.
+
+Finding 4 describes the panel of 15 November (`S.info.page.setTitle` and `S.info.page.setDescription`, each reading the shared reference). The panel of 24 November already took one reference for both writes and dropped late answers, but the binding was implicit and the tests did not open another page between the two writes or while a suggestion was being written.
+
+What was done (1 December 2026):
+
+- Panel 2.1.0. `target()` takes a frozen copy of the page when "Write with AI" or "Apply to this page" is pressed; suggestions are kept per page id in `S.drafts`, only when the server's answer names that page; `setOnPage` sets both values on the page object of the copy; the version shows at the foot of every screen. While another page is being read, no page counts as shown (`S.info` is null), so nothing on its way can draw into it.
+- Server: the panel's page is taken by its id, never by a path (`extRow`); `/ext/suggest` answers with `pageId` and `api`.
+- Evidence of the API-only data: `webflow.record` counts every Webflow API call by endpoint as it is sent; Site health keeps the calls of its last read (`audit.api`), suggestions keep the calls they were written from, and the screens show them. `/version` names the deployed commit of the public repository.
+- Tests: `test/panel.js` opens another page while a suggestion is written (5), between the two writes of an Apply (6), and sends an answer that names another page (7). With the description set through `S.info` (mutation A) 4 tests fail; with a late suggestion put into the page shown (mutation B) 2 tests fail. `test/app.js` checks that the recorded calls equal the calls the stand-in for Webflow received.
+- The review ZIP's README names the version and ends with "This build": the size and SHA-256 of `bundle.zip` and of each file (`scripts/package-extension.js`).
+- Merged as #24 and deployed: `/version` answered commit `8fc05c65c75397fccf2f5c8080f99342cf30e0cf`.
+
+The form, this time:
+
+- Read every field after "Load Existing App Data" and compare it with the texts in `assets/marketplace/resubmission-2026-12/`.
+- The scope justification goes at the top of the developer notes (the form shows no field for it while the scopes are unchanged), and in a reply on the ticket thread if the owner agrees.
+- Sign in to the form on the day of the submission, upload the review ZIP last, and check that the form lists it with its size before Submit.
