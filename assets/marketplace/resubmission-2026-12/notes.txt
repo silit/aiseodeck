@@ -4,9 +4,9 @@ WHY THE LAST REVIEW SAW OLD FILES
 The findings quote the panel source and the scope justification of our first submission (16 Nov): "Add FAQ schema", "reads your published pages" and the three schema operations are in nothing we sent on 25 Nov. Two facts on our side: for this app "Publish extension version" offers internal testing only ("Submit an App before publishing a Designer Extension for review"), and in an App Update the form shows its scope justification field only when the scopes change. Ours did not change. So this time the review files name the installed version and its checksums, and the scope justification is below.
 
 1. REVIEW FILES = INSTALLED PANEL
-Panel version 2.1.1 is the version installed on the testing site (published for internal testing on DATE_UPLOAD). The panel shows "AI SEO Deck panel 2.1.1" at the foot of every screen. The review ZIP holds its seven files byte for byte and a README ending with the SHA-256 of the bundle and of each file.
-bundle.zip 139,244 bytes, SHA-256 039a5a8010430d3c09603d878048895fe6a1c99fb34d60a480149ea81358f1d9
-review.zip 143,128 bytes, SHA-256 df67a5efb2fd48f866e5124939dd5d5bc55ac04f34cf9ff044e4247b0aeb43bd
+Panel version 2.1.1 is the version installed on the testing site (published for internal testing on 1 December 2026). The panel shows "AI SEO Deck panel 2.1.1" at the foot of every screen. The review ZIP holds its seven files byte for byte and a README ending with the SHA-256 of the bundle and of each file.
+bundle.zip 139,517 bytes, SHA-256 28d3d348930ca24c57f494c9641439b2dce98bf68e4e52283486e2d5d1ba6fdd
+review.zip 143,545 bytes, SHA-256 b13de270a7ed7bdc32d7743d0cd55ca2d36efa5a9f4aae257d273f579b9bac6e
 Preflight on these two files: RECEIPT (RESULT).
 
 2. SCHEMA
@@ -25,7 +25,7 @@ No schema operation, no other beta endpoint, no Custom Code API, no request to a
 Site health and every suggestion now show the Webflow API calls they came from, counted as they are sent (Site health: "The last read of your pages made these calls to Webflow's API and no other request"; under a suggestion: the calls and the time). https://aiseodeck.silitlabs.com/version names the deployed commit of our public repository, so the backend code can be read at that commit. Demo video VIDEO_API: an unpublished change in Webflow appears in Site health and in a suggestion while the published page still shows the old value. The panel says only that its findings were "read from Webflow by Site health".
 
 4. APPLY BOUND TO ITS PAGE
-"Write with AI" and "Apply to this page" take a frozen copy of the page when pressed and use it to the end. A suggestion is kept only for the page it was asked for (the server's answer names it) and only that page's editor shows it. Apply sets both values on the page object of that copy, also when another page is opened between the two writes. Tests open another page during each operation; they fail on the old code. Demo video VIDEO_APPLY: Apply on a static page, both values in the page's SEO settings.
+"Write with AI" and "Apply to this page" take a frozen copy of the page when pressed and use it to the end. A suggestion is kept only for the page it was asked for (the server's answer names it) and only that page's editor shows it. Apply sets both values on the page object of that copy, also when another page is opened between the two writes. The editor reads the page's title and description from the Designer again when it opens, so a change made in Page settings is what it shows. Tests open another page during each operation; they fail on the old code. Demo video VIDEO_APPLY: Apply on a static page, both values in the page's SEO settings.
 
 HOW TO TEST
 1. Install URL, cancel once (denied), then approve. 2. Setup: brand, rivals by name, keywords; Save. 3. Keywords: open one. 4. Site health: Read my pages from Webflow (the calls are under the list); Fix, Write a suggestion with AI, Apply to Webflow. 5. Keyword: Write the fixes, CMS box, Apply. 6. Designer: Apps, AI SEO Deck (foot: panel 2.1.1); Write with AI, open another page before it arrives: that page is untouched; Apply to this page. 7. Settings: Disconnect, then Connect. 8. Uninstall App in Webflow.
@@ -33,4 +33,4 @@ HOW TO TEST
 ACCESS AND PRICES
 @webflow.com accounts get the Agency plan with no card, permanently; another address uses the access code under Account, Plan. USD: Free 0; Solo 19/month or 190/year; Studio 49 or 490; Agency 149 or 1,490; 7-day trial, charged on day 8.
 
-CHECKS: test/app.js 447 passed, test/panel.js 72, test/contrast.js 81. End-to-end on the live app and the testing site: E2E_DATE.
+CHECKS: test/app.js 476 passed, test/panel.js 74, test/contrast.js 81. End-to-end on the live app and the testing site: E2E_DATE.

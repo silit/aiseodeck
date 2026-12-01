@@ -318,10 +318,16 @@ function serpLines(blocks, lines, bullet) {
   }
   return lines;
 }
+// Google marks the words it highlights, and SerpApi passes the marks on in the text: "[Highlight start]" and
+// "[Highlight end]" (escaped as "\[Highlight start\]" in AI Mode's markdown), with a space on each side. They are
+// not part of the answer: they come out, with the spaces they leave before a full stop or a comma.
+const serpClean = (t) => String(t || '')
+  .replace(/[ \t]*\\?\[Highlight end\\?\][ \t]*(?=[.,;:!?)])/gi, '')
+  .replace(/\\?\[Highlight (?:start|end)\\?\][ \t]?/gi, '');
 function readSerpAnswer(a, out) {
   if (!a || typeof a !== 'object') return false;
   const md = typeof a.reconstructed_markdown === 'string' ? a.reconstructed_markdown : '';
-  out.text = (md || serpLines(a.text_blocks, []).join('\n')).replace(/\[(\d+)\]\([^)]*\)/g, '').trim();
+  out.text = serpClean(md || serpLines(a.text_blocks, []).join('\n')).replace(/\[(\d+)\]\([^)]*\)/g, '').trim();
   for (const r of Array.isArray(a.references) ? a.references : []) if (r && r.link) addSource(out.sources, r.link, r.title);
   return !!out.text;
 }
@@ -383,4 +389,4 @@ async function ask(engine, prompt, opts) {
   return out;
 }
 
-module.exports = { ORDER, LABEL, LONG, PARALLEL, FREE, OPT_IN, LOCATION, COUNTRY_NAME, ANSWER_KEPT, enabled, freeEngines, forLimits, lockedFor, ask, hostOf, googleSource, googleRelated, EngineError };
+module.exports = { ORDER, LABEL, LONG, PARALLEL, FREE, OPT_IN, LOCATION, COUNTRY_NAME, ANSWER_KEPT, enabled, freeEngines, forLimits, lockedFor, ask, hostOf, googleSource, googleRelated, serpClean, EngineError };
