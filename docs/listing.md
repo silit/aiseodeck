@@ -84,7 +84,7 @@ Read in the app's settings on 24 November 2026, and as this build expects: redir
 
 ### Screenshots (1280 x 846, in `assets/marketplace/screenshots/`)
 
-They are made from this build by `node scripts/marketplace-shots.js`, with a made-up business (Tallyhawk). Make them again if a screen changes before the submission. Made again on 1 December 2026 for the second resubmission, from panel 2.1.0 (its version shows at the foot of the panel) and with keyword data off, as in production: no search volumes. The set sent on 25 November is in `screenshots/second-submission/`.
+They are made from this build by `node scripts/marketplace-shots.js`, with a made-up business (Tallyhawk). Make them again if a screen changes before the submission. Made again on 1 December 2026 for the second resubmission, from panel 2.1.1 (its version shows at the foot of the panel) and with keyword data off, as in production: no search volumes. The set sent on 25 November is in `screenshots/second-submission/`.
 
 1. `1-ai-visibility.png`. Alt text: AI SEO Deck overview of a site: 32 percent of AI answers name the brand, how many keywords each of six AI engines names it for, and the keywords to fix next
 2. `2-every-engine.png`. Alt text: Keyword table with one column per AI engine: a yellow mark when the engine names the brand and a blue ring when it also links to the site, with visibility, a four-week trend and the keywords to fix first

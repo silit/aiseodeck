@@ -7,7 +7,7 @@
   'use strict';
   // The version of this panel. It stands at the foot of the panel and in the README of the review ZIP, so the panel
   // open in the Designer can be matched to its source.
-  var VERSION = '2.1.0';
+  var VERSION = '2.1.1';
   var API = 'https://aiseodeck.silitlabs.com';
   var app = document.getElementById('app');
   var S = {
@@ -292,10 +292,11 @@
             class: 'back',
             type: 'button',
             'aria-label': 'Back to this page',
-            click: function () {
+            click: async function () {
               S.view = 'page';
               S.msg = null;
-              draw();
+              // the page's findings are made again from what the Designer has now
+              if (await readAgain()) draw();
             }
           },
           svg('M10 3.5L5.5 8l4.5 4.5')
@@ -469,7 +470,32 @@
   function isTemplate() {
     return !!(S.info.template || (S.ctx.page && S.ctx.page.template));
   }
-  function openEditor() {
+  // The title and description of the page shown, read from the Designer again: they can have been changed in the
+  // page's settings while the panel was open. Answers false when another page was opened in the meantime: that
+  // page is being read, and its own view is drawn when it is.
+  async function readAgain() {
+    if (!S.info || !S.info.isPage) return false;
+    var t = target();
+    var keep = function (p) {
+      return Promise.resolve(p).then(
+        function (v) {
+          return v == null ? '' : String(v);
+        },
+        function () {
+          return null;
+        }
+      );
+    };
+    var title = await keep(t.page.getTitle());
+    var description = await keep(t.page.getDescription());
+    if (!showing(t)) return false;
+    if (title != null) S.info.title = title;
+    if (description != null) S.info.description = description;
+    return true;
+  }
+  // The editor opens on what the Designer has at that moment.
+  async function openEditor() {
+    if (!(await readAgain())) return;
     S.view = 'meta';
     S.msg = null;
     draw();

@@ -318,6 +318,26 @@ const cookiesFrom = (res) => (res.headers['set-cookie'] || []).map((c) => c.spli
   await settled();
   assert(calls.filter((c) => c.path === '/ext/context').pop().body.pageId === 'pNew', '"Read this page again" asks the Designer and the app again');
 
+  console.log('a change made in the page settings while the panel is open');
+  {
+    await switchTo('p3');
+    // The user changes the title and the description in the page's settings in the Designer. The Designer has the
+    // new values; the panel is not told.
+    await wf(() => { const p = window.__wf.pages.p3; p.title = 'Changed in page settings | Lumen Dental'; p.description = 'A description typed into the page settings of the Designer while the panel stayed open on this page.'; });
+    await page.locator('ul.fixes li button', { hasText: 'Edit' }).first().click();
+    await page.waitForSelector('#mt');
+    assert((await all('.now .v')).join(' | ') === 'Changed in page settings | Lumen Dental | A description typed into the page settings of the Designer while the panel stayed open on this page.' && (await page.inputValue('#mt')) === 'Changed in page settings | Lumen Dental' && (await page.inputValue('#md')).startsWith('A description typed into'),
+      'the editor opens on what the Designer has at that moment, also after a change in the page settings');
+    await wf(() => { window.__wf.pages.p3.description = ''; });
+    await page.locator('.bar .back').click();
+    await page.waitForSelector('ul.fixes');
+    const after = await fixes();
+    assert(after.some((x) => x.title === 'No meta description' && x.button === 'Write') && (await wf(() => window.__wf.sets.length)) === 2, 'going back to the page reads it again: a description removed in the page settings is a finding at once, and nothing is set');
+    await wf(() => { const p = window.__wf.pages.p3; p.title = 'Dental services in Antalya | Lumen Dental'; p.description = 'Implants, crowns, whitening and smile design at Lumen Dental in Antalya, planned with a fully digital workflow.'; });
+    await page.locator('.linkbtn', { hasText: 'Read this page again' }).click();
+    await settled();
+  }
+
   console.log('moving between pages while something is still on its way');
   {
     // 1. The answer for one page arrives after the user has opened another: it must not be shown.
