@@ -1,6 +1,6 @@
 # AI SEO Deck: Designer Extension, source for review
 
-Version 2.1.0 of the panel. The version is `VERSION` at the top of `app.js`, and the panel shows "AI SEO Deck panel 2.1.0" at the foot of every screen, so the panel open in the Designer can be matched to this source. The section "This build" at the end of this file names the `bundle.zip` this ZIP was made from, with its SHA-256.
+Version 2.1.1 of the panel. The version is `VERSION` at the top of `app.js`, and the panel shows "AI SEO Deck panel 2.1.1" at the foot of every screen, so the panel open in the Designer can be matched to this source. The section "This build" at the end of this file names the `bundle.zip` this ZIP was made from, with its SHA-256.
 
 This ZIP holds the Designer Extension exactly as it ships in `bundle.zip`: the same seven files, at the same paths, byte for byte, and this README. The extension has no build step. The files are written by hand and shipped as they are, so they are the source and the shipped code at once. Nothing is minified, transpiled or generated, which is why there are no source maps to provide.
 
@@ -46,8 +46,9 @@ No other network request (the two font files are the panel's own), no third-part
 - A suggestion is asked for with that copy's page id. The backend's answer names the page it was written for (`pageId`), and the panel keeps the suggestion only when that is the page it asked about, under that page's id in `S.drafts`. The editor of a page shows the entry of that page and no other, so a suggestion that arrives after the user opened another page never reaches the other page's editor: it waits in the editor of its own page.
 - Apply sets the title and then the description on the page object of that copy (`setOnPage(t, ...)`): `t.page.setTitle`, then `t.page.setDescription`. Both writes go to the page Apply was pressed for, also when the user opens another page between them. The Designer's notification names that page.
 - The backend takes the page by the id the panel sends; a path that belongs to another page never moves the work to that page.
+- The title and description shown as "On this page now, in the Designer" are read from the Designer again when the editor opens and when the user goes back to the page (`readAgain()`), so a change made in the page's settings while the panel is open is what the panel shows. Version 2.1.1 adds this to 2.1.0.
 
-`test/panel.js` in our repository runs the panel in a browser against the real backend and checks each of these: another page opened while a suggestion is written, another page opened between the two writes of an Apply, and an answer that names another page. The same test fails when the description is set through `S.info` instead of the copy, or when a late suggestion goes to the page shown when it arrives.
+`test/panel.js` in our repository runs the panel in a browser against the real backend and checks each of these: another page opened while a suggestion is written, another page opened between the two writes of an Apply, an answer that names another page, and a title and description changed in the page's settings while the panel is open. The same test fails when the description is set through `S.info` instead of the copy, or when a late suggestion goes to the page shown when it arrives.
 
 ## Design and accessibility
 

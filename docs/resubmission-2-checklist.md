@@ -6,11 +6,11 @@ Sources read on 1 December 2026: developers.webflow.com/apps/docs/marketplace-gu
 
 ## Finding 1: review files that match the installed panel
 
-- [x] One build: panel 2.1.0 (`VERSION` in `app.js`), shown at the foot of every screen of the panel. Evidence: `test/panel.js` "the foot of the panel shows its version".
-- [x] `bundle.zip` made by Webflow CLI 2.16.0 from the committed source: 139,244 bytes, SHA-256 `039a5a80…f1d9`. `scripts/package-extension.js` checked: seven files, same bytes as the source, no source map, manifest unchanged, under 5 MB.
-- [x] `bundle.zip` published in the app's settings ("Publish extension version", internal testing, the only choice offered), and listed in Version history with the 2.1.0 notes. Done on 1 December at about 12:30 (Europe/Istanbul) after the owner signed in: "Successfully submitted extension"; Designer Extension versions lists "December 1st, 2026" above "November 24th, 2026", with the notes of 2.1.0.
-- [ ] The testing site's panel shows "AI SEO Deck panel 2.1.0" (Launch App, not the development app).
-- [ ] `review.zip` made from that bundle, with the README naming 2.1.0 and the bundle's SHA-256; made again after the last README change, and its SHA-256 recorded.
+- [x] One build: panel 2.1.1 (`VERSION` in `app.js`), shown at the foot of every screen of the panel. Evidence: `test/panel.js` "the foot of the panel shows its version". 2.1.1 adds to 2.1.0 that the title and description shown as "On this page now, in the Designer" are read again when the editor opens and when the user goes back to the page (`readAgain()`; `test/panel.js`, "a change made in the page settings while the panel is open", which fails without it).
+- [x] `bundle.zip` made by Webflow CLI 2.16.0 from the committed source: 139,517 bytes, SHA-256 `28d3d348930ca24c57f494c9641439b2dce98bf68e4e52283486e2d5d1ba6fdd`. `scripts/package-extension.js` checked: seven files, same bytes as the source, no source map, manifest unchanged, under 5 MB. (The 2.1.0 bundle, 139,244 bytes, `039a5a80…f1d9`, is replaced.)
+- [x] `bundle.zip` published in the app's settings ("Publish extension version", internal testing, the only choice offered), and listed in Version history. 2.1.0 on 1 December at about 12:30 (Europe/Istanbul), after the owner signed in; 2.1.1 at about 12:50, with notes that say it replaces 2.1.0 and give its SHA-256. Both times "Successfully submitted extension".
+- [x] The testing site's panel shows "AI SEO Deck panel 2.1.1" (Apps, AI SEO Deck, Launch App, not the development app; "Current version published December 1, 2026"). Seen on 1 December at about 12:55.
+- [ ] `review.zip` made from that bundle, with the README naming 2.1.1 and the bundle's SHA-256; made again after the last README change, and its SHA-256 recorded. Made on 1 December: 143,545 bytes, SHA-256 `b13de270a7ed7bdc32d7743d0cd55ca2d36efa5a9f4aae257d273f579b9bac6e` (to be made again if `extension/README.md` changes before the submission; the bundle stays).
 - [ ] App Review Preflight run in the Designer of the testing site on exactly that `bundle.zip` and `review.zip`; receipt `wfpre_` + 32 hex characters; result `ready` or `needs_review`, never `changes_required`.
 - [ ] The form: "Does this update include a new or changed app bundle?" Yes; `review.zip` in "Source map artifact", seen in the form with its name and size right before Submit; the receipt pasted.
 - [ ] A copy of `review.zip` on a public address (GitHub release) with its SHA-256, named in the notes. (A link does not replace the upload; it is a second way to the same file.)
@@ -34,8 +34,9 @@ Sources read on 1 December 2026: developers.webflow.com/apps/docs/marketplace-gu
 ## Finding 4: Apply bound to its page
 
 - [x] Code: `target()`, per-page drafts, `setOnPage`, the server takes the page by id. Evidence: `test/panel.js` tests 5, 6, 7; the same tests fail on mutations A and B.
-- [ ] In the real Designer on the testing site: Write with AI, open another page before it arrives: that page's editor is untouched; back on the first page the suggestion waits.
-- [ ] In the real Designer: Apply to this page on a static page; the page's SEO settings (Page settings, SEO settings: title tag and meta description) show both values. In the demo video.
+- [x] In the real Designer on the testing site: Write with AI, open another page before it arrives: that page's editor is untouched; back on the first page the suggestion waits. Done on 1 December with 2.1.0: Write with AI on Home, About opened at once; About's editor showed its own values with no label after 8 seconds; back on Home the editor held the suggestion, "Written by AI from this page as the Webflow API returned it", both fields "Suggested by AI". (Still to film for the video.)
+- [x] In the real Designer: Apply to this page on a static page; the page's SEO settings (Page settings, SEO settings: title tag and meta description) show both values. Done on 1 December on Licenses: the Designer's notification "Title and description set on Licenses (/licenses)", and Licenses settings showed the new title tag and meta description; the old values were put back afterwards. (Still to film for the video.)
+- [x] 2.1.1 in the real Designer: the title tag of Changelog changed in its page settings while the panel was open; the editor opened on the new title; back on the page and in the editor again after the title was put back, the old one. Done on 1 December at about 12:55.
 
 ## Everything the guidelines and the first review still ask
 
