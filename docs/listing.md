@@ -1,6 +1,6 @@
 # Marketplace submission: what goes into each field of the form
 
-**Second resubmission, December 2026: not submitted yet.** After the review of 30 November 2026 (ticket #1225904). Its texts and files are in `assets/marketplace/resubmission-2026-12/`. The rows that change for it: the Preflight receipt, the source map artifact, the developer notes, the screenshots (made again on 1 December 2026) and the demo video. `docs/resubmission-2-checklist.md` is ticked before Submit.
+**Second resubmission: submitted on 2 December 2026 at 11:51 (Europe/Istanbul).** Webflow's answer: "Thank you! Your submission has been received.", Reference ID `9c1eb418-fe64-4063-be42-0e8f13d07793`; the page names 10 to 15 business days, with feedback on the email thread of the submission. After the review of 30 November 2026 (ticket #1225904). Its texts and files are in `assets/marketplace/resubmission-2026-12/`. The rows that change for it: the Preflight receipt, the source map artifact, the developer notes, the screenshots (made again on 1 December 2026) and the demo video. `docs/resubmission-2-checklist.md` is ticked before Submit.
 
 **Submitted on 25 November 2026 at 10:49 (Europe/Istanbul).** Webflow's answer: "Thank you! Your submission has been received.", Reference ID `c9a4039e-4b94-4ad1-81a1-10cc77f4c3a8`, and by email ticket #1225904 ("No action required at the moment"). The review and its outcome come on that email thread, in the info@silitlabs.com mailbox. The page names 10 to 15 business days.
 

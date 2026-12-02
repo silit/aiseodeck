@@ -2,7 +2,7 @@
 
 Reply to the review of 30 November 2026 (ticket #1225904). The notes field of the submission form takes 5,000 characters, so the form carries a summary of this file and links here for the detail and the evidence. Everything in this file describes the build that is live at aiseodeck.silitlabs.com and version 2.1.1 of the Designer panel. `https://aiseodeck.silitlabs.com/version` names the commit of this public repository that is deployed, so the backend code that answers a request can be read at that commit.
 
-Status: panel 2.1.1 published for internal testing and installed on the testing site on 1 December 2026; the backend code of commit `75d4a15` deployed (later commits on `main` change documents only); end-to-end run on 1 and 2 December 2026; demo video of 1 December 2026; Preflight receipt `wfpre_c8f3b8bb8b4f0848d6354ae50a7356fe` (2 December 2026).
+Status: panel 2.1.1 published for internal testing and installed on the testing site on 1 December 2026; the backend code of commit `75d4a15` deployed (later commits on `main` change documents only); end-to-end run on 1 and 2 December 2026; demo video of 1 December 2026; Preflight receipt `wfpre_c8f3b8bb8b4f0848d6354ae50a7356fe` (2 December 2026); submitted on 2 December 2026 at 11:51 (Europe/Istanbul), Reference ID `9c1eb418-fe64-4063-be42-0e8f13d07793`.
 
 ## What the review of 30 November read, and why it was not this build
 
