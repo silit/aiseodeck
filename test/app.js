@@ -6,7 +6,7 @@ const crypto = require('crypto');
 
 let passed = 0, failed = 0;
 function assert(c, m) { if (c) { passed++; console.log('  ok   ' + m); } else { failed++; console.log('  FAIL ' + m); } }
-const { listen, db, ttl, redis, engineCalls, flags, ai, emails, resend, wfState, textNode, imageNode, webflow, polarState, polar } = require('./mocks');
+const { listen, db, ttl, redis, engineCalls, serpAccountCalls, flags, ai, emails, resend, wfState, textNode, imageNode, webflow, polarState, polar } = require('./mocks');
 
 /* ---- the customer's published website ---- */
 // The app must never request it. This server counts what it gets, and the run ends by checking that it got nothing.
@@ -73,8 +73,9 @@ const getJ = (k) => { const v = db.get(k); return v ? JSON.parse(v) : null; };
     // keyword data from DataForSEO is on here, for the tests of volumes and of keywords cited in AI Overviews; the app
     // turns it on only with DATAFORSEO_KEYWORDS=1, and "keyword data off" below runs the same screens without it
     DATAFORSEO_KEYWORDS: '1',
-    // Google AI Overviews and AI Mode come through SerpApi, as in production; keyword data stays with DataForSEO
-    SERPAPI_API_KEY: 'sk_serp', SERPAPI_API_BASE: 'http://127.0.0.1:' + aiPort,
+    // Google AI Overviews and AI Mode come through SerpApi, as in production; keyword data stays with DataForSEO. The
+    // tests send more Google searches in an hour than the cap for one hour allows; the tests of that cap set it themselves.
+    SERPAPI_API_KEY: 'sk_serp', SERPAPI_API_BASE: 'http://127.0.0.1:' + aiPort, SERPAPI_HOURLY_CAP: '100000',
     POLAR_ACCESS_TOKEN: 'polar_oat', POLAR_API_BASE: 'http://127.0.0.1:' + polarPort, POLAR_WEBHOOK_SECRET: 'whsec_' + Buffer.from('polar-secret-key').toString('base64')
   });
   const host = '127.0.0.1:' + custPort;
@@ -549,6 +550,29 @@ const getJ = (k) => { const v = db.get(k); return v ? JSON.parse(v) : null; };
   const run3 = getJ('run:' + site.sched.runId);
   assert(run3 && run3.partial && run3.total === 5 && run3.keywords.length === 1 && run3.reason === 'new', 'a new keyword gets its own first check');
   assert(getJ('user:user_1').usage.newChecks === 1, 'the first check of a new keyword is counted');
+  {
+    // this hour's SerpApi searches are used while the check runs: Google waits for the next hour, and the page says so
+    const capKept = process.env.SERPAPI_HOURLY_CAP;
+    process.env.SERPAPI_HOURLY_CAP = '45';
+    const hourKey = 'serph:' + new Date().toISOString().slice(0, 13);
+    const hourKept = db.get(hourKey);
+    try {
+      db.set(hourKey, '45');
+      let pj = null;
+      for (let i = 0; i < 5; i++) { const x = await post('/app/run/pump', cookie, 'id=siteA'); pj = JSON.parse(x.body); if (pj.pause || pj.finished) break; }
+      const runNow = getJ('run:' + run3.id);
+      const googleTasks = runNow.units.filter((u) => u.q === 'k').length * runNow.engines.filter((e) => e === 'aio' || e === 'aimode').length;
+      const googleSaved = [...(db.get('res:' + run3.id) || new Map()).keys()].filter((f) => /\|(aio|aimode)$/.test(f));
+      assert(googleTasks > 0 && pj && !pj.finished && pj.pause && pj.wait > 0 && pj.wait <= 3600 && pj.done === pj.total - googleTasks && !googleSaved.length && (db.get('rq:' + run3.id) || []).length === googleTasks
+        && /^Google AI Overviews and AI Mode wait for the next hour: SerpApi, which reads Google for AI SEO Deck, allows a set number of searches an hour\. Their answers come in about \d+ minutes?, and the check finishes when they are in\. You can close this page; the check goes on by itself\.$/.test(pj.waitText),
+      'the hour\'s SerpApi searches are used during a check: the chat engines answer, Google\'s tasks wait in the queue, and the open page is told how long and to ask again in a minute (' + JSON.stringify(pj) + ')');
+      r = await request(port, 'GET', '/app/site?id=siteA', { headers: { cookie } });
+      assert(r.body.includes('Checking now.') && r.body.includes('<p class="small" id="pwait" style="margin-top:8px">Google AI Overviews and AI Mode wait for the next hour: SerpApi, which reads Google for AI SEO Deck') && r.body.includes('j.pause?60000'), 'the site page shows it under the progress bar, and its script asks again once a minute while only Google waits');
+    } finally {
+      if (hourKept === undefined) db.delete(hourKey); else db.set(hourKey, hourKept);
+      process.env.SERPAPI_HOURLY_CAP = capKept;
+    }
+  }
   await pump(cookie);
   site = getJ('site:siteA');
   assert(site.kw[kHol.id] && site.kw[kVen.id].trend.length === 1 && db.get('hist:siteA').length === 1 && !site.sched.runId, 'only the new keyword was checked; the history keeps weekly checks');
@@ -594,6 +618,36 @@ const getJ = (k) => { const v = db.get(k); return v ? JSON.parse(v) : null; };
     assert(serpCount() === countBefore + 1 && labsCalls() === labsBefore, 'the lookup counts one SerpApi search and asks DataForSEO nothing');
     r = await request(port, 'GET', '/app/keyword?id=siteA&k=' + kHolNow.id, { headers: { cookie } });
     assert(r.body.includes('hollywood smile turkey cost') && r.body.includes('The related searches Google shows for this keyword, in your market.') && !r.body.includes('most searched first') && !r.body.includes(' a month</span>'), 'the keyword page lists them in Google\'s words, without volumes');
+    {
+      // the lookup is one of this hour's SerpApi searches, which checks share: when they are used, it waits
+      const capKept = process.env.SERPAPI_HOURLY_CAP;
+      process.env.SERPAPI_HOURLY_CAP = '45';
+      const hourKey = 'serph:' + new Date().toISOString().slice(0, 13);
+      const hourKept = db.get(hourKey);
+      const waitWords = /related searches can be loaded again in about \d+ minutes?: SerpApi, which reads Google for AI SEO Deck, allows a set number of searches an hour\./;
+      try {
+        db.set(hourKey, '45');
+        const googleNow = engineCalls.filter((c) => c.e === 'aio').length;
+        r = await post('/app/keyword/related', cookie, { id: 'siteA', k: kHolNow.id });
+        const shown = await request(port, 'GET', r.headers.location, { headers: { cookie } });
+        assert(engineCalls.filter((c) => c.e === 'aio').length === googleNow && waitWords.test(shown.body) && db.get(hourKey) === '45', 'this hour\'s SerpApi searches are used: the related searches are not looked up, and the page says when they can be');
+        // SerpApi says it itself (429) and its Account API shows searches left
+        db.delete(hourKey);
+        db.delete('alert:serpapi');
+        const siteRaw = db.get('site:siteA');
+        const changed = JSON.parse(siteRaw);
+        changed.keywords.find((k) => k.id === kHolNow.id).text = 'hollywood smile HOURLY-ONCE';
+        db.set('site:siteA', JSON.stringify(changed));
+        const mails = emails.length;
+        try { r = await post('/app/keyword/related', cookie, { id: 'siteA', k: kHolNow.id }); } finally { db.set('site:siteA', siteRaw); }
+        const shown2 = await request(port, 'GET', r.headers.location, { headers: { cookie } });
+        assert(engineCalls.filter((c) => c.e === 'aio' && c.p === 'hollywood smile HOURLY-ONCE').length === 1 && waitWords.test(shown2.body) && db.get(hourKey) === '45' && emails.length === mails && !db.has('alert:serpapi'),
+          'and when SerpApi itself says the hour\'s searches are used: one request, the same words, the hour full for checks too, and nobody alarmed');
+      } finally {
+        if (hourKept === undefined) db.delete(hourKey); else db.set(hourKey, hourKept);
+        process.env.SERPAPI_HOURLY_CAP = capKept;
+      }
+    }
     // scheduled checks leave Google out once this month's share of SerpApi searches is used; checks people start never do
     const jobsReal = require('../api/_lib/jobs');
     const limitsNow = require('../api/_lib/plans').limitsFor(getJ('user:user_1'));
@@ -1296,6 +1350,116 @@ const getJ = (k) => { const v = db.get(k); return v ? JSON.parse(v) : null; };
       const broke = await runAio('siteSerp3', 'veneers antalya NOFUNDS serp check');
       const mail = emails.filter((e) => /SerpApi needs attention/.test(e.subject)).pop();
       assert(broke && broke.ok === false && broke.kind === 'account' && sent('veneers antalya NOFUNDS serp check') === 1 && alarms() === alarmsBefore + 1 && mail.text.includes('https://serpapi.com/dashboard') && !mail.text.includes('sk_serp'), 'a check: no searches left is asked once, and the owner is told where to look, without the key');
+
+      // SerpApi's searches of an hour (50 on the free plan): past the cap, Google's tasks wait for the next hour
+      const accountAsDefault = flags.serpAccount;
+      const capKept = process.env.SERPAPI_HOURLY_CAP;
+      delete process.env.SERPAPI_HOURLY_CAP;
+      assert(jobsReal.serpHourlyCap() === 45, 'by default a check uses at most 45 SerpApi searches in a clock hour, under the free plan\'s 50');
+      process.env.SERPAPI_HOURLY_CAP = '45';
+      try {
+        const hourKey = 'serph:' + new Date().toISOString().slice(0, 13);
+        const hourCount = () => parseInt(db.get(hourKey) || '0', 10);
+        const start = (id, text, engs) => store.createRun(siteOf(id, text), { id: 'user_serp' }, engs || ['aio'], 'manual', null, true);
+        const queued = (run) => db.get('rq:' + run.id) || [];
+        const nextHour = new Date(); nextHour.setUTCMinutes(60, 0, 0);
+
+        // the hour's searches are used by our count
+        const capRun = await start('siteSerpH1', 'veneers antalya hour cap', ['aio', 'openai']);
+        db.set(hourKey, '45');
+        const w1 = await jobsReal.workRun(capRun.id, Date.now() + 50000);
+        let res = await store.results(capRun.id);
+        const waiting = await store.getRun(capRun.id);
+        assert(w1.later && w1.waiting && w1.ok === 1 && !res['k1.k|aio'] && res['k1.0|openai'] && res['k1.0|openai'].ok && sent('veneers antalya hour cap') === 0 && queued(capRun).join() === 'k1.k|aio|0' && hourCount() === 45 && waiting.serpWait === nextHour.getTime() && w1.waitUntil === nextHour.getTime(),
+          'this hour\'s SerpApi searches are used: AI Overviews waits in the queue, not asked and not failed, while ChatGPT answers');
+        assert(!(await jobsReal.maybeFinish(capRun.id, Date.now() + 10 * 60000)), 'and the check stays open, also past the time after which a check with no tasks left is finished');
+        const w1b = await jobsReal.workRun(capRun.id, Date.now() + 50000);
+        assert(w1b.later && w1b.waiting && w1b.ok === 0 && w1b.failed === 0 && sent('veneers antalya hour cap') === 0 && queued(capRun).length === 1, 'another pass in the same hour asks nothing');
+        db.delete(hourKey); // the next hour
+        await jobsReal.workRun(capRun.id, Date.now() + 50000);
+        res = await store.results(capRun.id);
+        assert(res['k1.k|aio'] && res['k1.k|aio'].ok && res['k1.k|aio'].mentioned && sent('veneers antalya hour cap') === 1 && hourCount() === 1 && (await jobsReal.maybeFinish(capRun.id, Date.now())), 'the next hour it is asked, answered, counted in that hour, and the check finishes with both answers');
+
+        // SerpApi itself says the hour's searches are used (429), and its Account API shows searches left
+        db.delete(hourKey);
+        db.delete('alert:serpapi');
+        const alarmsH = alarms(), accountCalls = serpAccountCalls.length;
+        const onceRun = await start('siteSerpH2', 'veneers antalya HOURLY-ONCE check');
+        const w2 = await jobsReal.workRun(onceRun.id, Date.now() + 50000);
+        res = await store.results(onceRun.id);
+        assert(w2.later && w2.waiting && w2.failed === 0 && !res['k1.k|aio'] && sent('veneers antalya HOURLY-ONCE check') === 1 && queued(onceRun).join() === 'k1.k|aio|0' && hourCount() === 45 && alarms() === alarmsH && !db.has('alert:serpapi') && serpAccountCalls.length === accountCalls + 1 && serpAccountCalls[serpAccountCalls.length - 1].key === 'sk_serp',
+          'SerpApi answers 429 for the hour and its Account API shows searches left: the task waits with no attempt counted, the hour is full for every check, and nobody is alarmed');
+        const onceSaved = await store.getRun(onceRun.id);
+        assert(Array.isArray(onceSaved.serpRefused) && onceSaved.serpRefused.join() === hourKey.slice(6) && onceSaved.serpWait === nextHour.getTime(), 'the check notes the hour in which SerpApi refused it');
+        await jobsReal.workRun(onceRun.id, Date.now() + 50000);
+        assert(sent('veneers antalya HOURLY-ONCE check') === 1, 'later in that hour nothing is sent');
+        db.delete(hourKey);
+        await jobsReal.workRun(onceRun.id, Date.now() + 50000);
+        res = await store.results(onceRun.id);
+        assert(res['k1.k|aio'] && res['k1.k|aio'].ok && sent('veneers antalya HOURLY-ONCE check') === 2 && (await jobsReal.maybeFinish(onceRun.id, Date.now())), 'the next hour it is asked again and answered, and the check finishes');
+
+        // a check waits for SerpApi's hours in at most 3 different hours, so that it always ends
+        db.delete(hourKey);
+        const stuckRun = await start('siteSerpH3', 'veneers antalya HOURLY stuck');
+        const stuckSaved = await store.getRun(stuckRun.id);
+        stuckSaved.serpRefused = ['2026-12-01T01', '2026-12-01T02', '2026-12-01T03'];
+        await store.saveRun(stuckSaved);
+        for (let i = 0; i < 4; i++) await jobsReal.workRun(stuckRun.id, Date.now() + 50000);
+        res = await store.results(stuckRun.id);
+        assert(jobsReal.SERP_REFUSED_HOURS === 3 && res['k1.k|aio'] && res['k1.k|aio'].ok === false && res['k1.k|aio'].kind === 'busy' && sent('veneers antalya HOURLY stuck') === 3 && alarms() === alarmsH && (await jobsReal.maybeFinish(stuckRun.id, Date.now())),
+          'after SerpApi refused a check in 3 different hours, a refusal fails like other errors: asked 3 times, shown as busy, and the check ends');
+
+        // what a 429 means: the Account API's searches left, then the words of the error and the Account API's own count
+        const E = (status, kind) => Object.assign(new enginesReal.EngineError('Google results: x', status, true), kind ? { kind } : {});
+        const classify = async (account, status, kind) => { flags.serpAccount = account; const e = E(status, kind); const used = await enginesReal.serpHourUsed(e); return { used, kind: e.kind, retry: e.retry }; };
+        const c1 = await classify(accountAsDefault, 429);
+        const c2 = await classify(accountAsDefault, 429, 'account');
+        const c3 = await classify({ total_searches_left: 120, this_hour_searches: 50, account_rate_limit_per_hour: 50 }, 429, 'account');
+        const c4 = await classify({ total_searches_left: 0, this_hour_searches: 10, account_rate_limit_per_hour: 50 }, 429);
+        const c5 = await classify(null, 429);
+        const c6 = await classify(null, 429, 'account');
+        const c7 = await classify(accountAsDefault, 503);
+        flags.serpAccount = accountAsDefault;
+        assert(c1.used && !c2.used && c2.kind === 'account' && c3.used && !c4.used && c4.kind === 'account' && c4.retry === false && c5.used && !c6.used && c6.kind === 'account' && !c7.used,
+          'a 429 is the hour when the Account API shows searches left; it is the account when none are left, or when its words name the account and the Account API does not show the hour used; without the Account API its words decide; any other status is not the hour');
+
+        // the Account API shows no searches left: a 429 is about our account whatever its words
+        db.delete('alert:serpapi');
+        flags.serpAccount = { total_searches_left: 0, this_hour_searches: 0, account_rate_limit_per_hour: 50 };
+        const emptyAccount = await runAio('siteSerpH4', 'veneers antalya HOURLY account empty');
+        flags.serpAccount = accountAsDefault;
+        assert(emptyAccount && emptyAccount.ok === false && emptyAccount.kind === 'account' && sent('veneers antalya HOURLY account empty') === 1 && alarms() === alarmsH + 1, 'a 429 while the Account API shows no searches left: asked once, and the owner is told');
+
+        // our own count of the hour: one search per answer, two for an AI Overview Google sent late
+        db.delete(hourKey);
+        await runAio('siteSerpH5', 'veneers antalya LATE hour count');
+        const h1 = hourCount();
+        await runAio('siteSerpH6', 'veneers antalya hour count two');
+        assert(h1 === 2 && hourCount() === 3, 'this hour\'s count: two searches for an AI Overview sent late, one otherwise');
+
+        // the daily cap of engine calls stops a Google task: its search is not counted in the hour
+        db.delete(hourKey);
+        const dayKey = 'calls:' + store.day();
+        const callsKept = db.get(dayKey);
+        db.set(dayKey, String(parseInt(process.env.MAX_DAILY_CALLS || '', 10) || 1500));
+        const budgetRun = await start('siteSerpH7', 'veneers antalya daily cap');
+        const w7 = await jobsReal.workRun(budgetRun.id, Date.now() + 50000);
+        if (callsKept === undefined) db.delete(dayKey); else db.set(dayKey, callsKept);
+        assert(w7.budget && !w7.later && hourCount() === 0 && sent('veneers antalya daily cap') === 0 && queued(budgetRun).length === 1, 'the daily cap of engine calls stops a Google task: it waits in the queue and its search is not counted in the hour');
+        await store.endRun(budgetRun.id);
+
+        // SERPAPI_HOURLY_CAP sets the cap
+        process.env.SERPAPI_HOURLY_CAP = '2';
+        db.set(hourKey, '2');
+        const envRun = await start('siteSerpH8', 'veneers antalya cap two');
+        const w8 = await jobsReal.workRun(envRun.id, Date.now() + 50000);
+        assert(w8.later && sent('veneers antalya cap two') === 0, 'SERPAPI_HOURLY_CAP sets the cap');
+        await store.endRun(envRun.id);
+        db.delete(hourKey);
+      } finally {
+        flags.serpAccount = accountAsDefault;
+        process.env.SERPAPI_HOURLY_CAP = capKept;
+      }
     }
     assert(alerts.engineText({ ok: false, err: 'Google results: You are not authorized to access this resource. See your login details here: https://app.dataforseo.com/api-access' }) === alerts.ENGINE_TEXT.account, 'older saved failures also show plain words');
     assert(alerts.publicText(Object.assign(new Error('The AI reply could not be read. Try again.'), { public: true }), 'x') === 'The AI reply could not be read. Try again.' && alerts.publicText(new Error('AI provider: You exceeded your current quota'), alerts.WRITING_TEXT) === alerts.WRITING_TEXT, 'only our own messages reach customers as they are');

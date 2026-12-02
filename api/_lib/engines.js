@@ -299,11 +299,37 @@ async function serpapi(params, opts) {
   if (res.ok && d && !msg) return d;
   const st = res.status;
   // 429 is SerpApi's answer both to too many searches in an hour, which passes, and to an account with no searches
-  // left, which the owner has to look at. A wrong key (401) and a blocked account (403) are about our account too.
-  const ours = /run out of searches|no searches left|plan (has )?expired|account (is |has been )?(disabled|deleted|blocked|suspended)/i.test(msg) || st === 401 || st === 403;
+  // left, which the owner has to look at (serpHourUsed tells which). A wrong key (401) and a blocked account (403) are
+  // about our account too.
+  const ours = /run out of searches|no searches left|searches (for the month )?are exhausted|plan (has )?expired|account (is |has been )?(disabled|deleted|blocked|suspended)/i.test(msg) || st === 401 || st === 403;
   const err = new EngineError('Google results: ' + (msg || 'HTTP ' + st), st, !ours && (st === 429 || st >= 500));
   if (ours) err.kind = 'account';
   throw err;
+}
+// SerpApi's Account API (serpapi.com/account-api, read on 2 December 2026) is free and is not counted as a search: the
+// searches left on the account, the searches of this hour and the plan's hourly limit. null when it cannot be read.
+async function serpAccount(opts) {
+  try {
+    const query = new URLSearchParams({ api_key: env('SERPAPI_API_KEY') });
+    const res = await fetch(base('SERPAPI_API_BASE', 'https://serpapi.com') + '/account.json?' + query.toString(), { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout((opts && opts.timeoutMs) || 8000) });
+    const d = res.ok ? await res.json() : null;
+    if (!d || typeof d !== 'object') return null;
+    const num = (v) => (typeof v === 'number' && isFinite(v) ? v : null);
+    return { left: num(d.total_searches_left), thisHour: num(d.this_hour_searches), perHour: num(d.account_rate_limit_per_hour) };
+  } catch (e) {
+    return null;
+  }
+}
+// True when a 429 from SerpApi means that this hour's searches are used (SerpApi's plans allow a number of searches an
+// hour, the free plan 50), which passes at the next hour. False when it means that the account has no searches left,
+// which the owner has to look at: then e.kind is 'account'. The Account API tells which. Without it, the words of the
+// error do; when they name the account, the Account API's own count of this hour's searches can still show the hour.
+async function serpHourUsed(e) {
+  if (!e || e.status !== 429) return false;
+  const a = await serpAccount();
+  if (a && a.left !== null && a.left <= 0) { e.kind = 'account'; e.retry = false; return false; }
+  if (e.kind === 'account') return !!(a && a.thisHour !== null && a.perHour !== null && a.thisHour >= a.perHour);
+  return true;
 }
 // The lines of an AI answer as SerpApi gives it: paragraphs and headings, then list items (with their titles),
 // nested lists, the blocks inside a block, and table rows, in order.
@@ -389,4 +415,4 @@ async function ask(engine, prompt, opts) {
   return out;
 }
 
-module.exports = { ORDER, LABEL, LONG, PARALLEL, FREE, OPT_IN, LOCATION, COUNTRY_NAME, ANSWER_KEPT, enabled, freeEngines, forLimits, lockedFor, ask, hostOf, googleSource, googleRelated, serpClean, EngineError };
+module.exports = { ORDER, LABEL, LONG, PARALLEL, FREE, OPT_IN, LOCATION, COUNTRY_NAME, ANSWER_KEPT, enabled, freeEngines, forLimits, lockedFor, ask, hostOf, googleSource, googleRelated, serpClean, serpAccount, serpHourUsed, EngineError };

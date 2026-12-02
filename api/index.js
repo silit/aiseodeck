@@ -345,7 +345,9 @@ function canCheckKeyword(site, limits, usage) {
 async function runProgress(site) {
   if (!site.sched || !site.sched.runId) return { progress: null, running: [] };
   const active = await store.getRun(site.sched.runId);
-  return { progress: { total: active ? active.total : 0, done: await store.resultCount(site.sched.runId) }, running: active ? (active.keywords || []).map((k) => k.id) : [] };
+  // waitUntil: Google AI Overviews and AI Mode wait for the next hour of SerpApi searches (jobs.workRun)
+  const waitUntil = active && active.serpWait > Date.now() ? active.serpWait : 0;
+  return { progress: { total: active ? active.total : 0, done: await store.resultCount(site.sched.runId), waitUntil }, running: active ? (active.keywords || []).map((k) => k.id) : [] };
 }
 // The page a keyword should rank with: the one the user chose, or the best match among the audited pages.
 
@@ -635,7 +637,10 @@ async function handlePump(req, res, user) {
   const r = await jobs.workRun(runId, Date.now() + 50000);
   const finished = await jobs.maybeFinish(runId, Date.now());
   const run = await store.getRun(runId);
-  json(res, 200, { finished, busy: !!r.busy, budget: !!r.budget, total: run ? run.total : 0, done: run ? await store.resultCount(runId) : 0 });
+  // wait: seconds until Google AI Overviews and AI Mode can be asked again (the next hour of SerpApi searches);
+  // pause: nothing else is left, so the page asks again once a minute instead of at once (the cron tick goes on too)
+  const wait = !finished && r.later ? Math.max(1, Math.ceil((r.waitUntil - Date.now()) / 1000)) : 0;
+  json(res, 200, { finished, busy: !!r.busy, budget: !!r.budget, wait, waitText: wait ? html.googleWaitText(r.waitUntil) : '', pause: !!(wait && r.waiting), total: run ? run.total : 0, done: run ? await store.resultCount(runId) : 0 });
 }
 
 // Read by an open page every few seconds while a pump request works, so the progress bar keeps moving.
@@ -1141,9 +1146,16 @@ async function handleKeywordRelated(req, res, user) {
   if (!from) return redirect(res, kwUrl(site, k, noticeQuery(user, 'Related searches are not available right now.')));
   const google = from === 'google';
   if (!(await store.rateOk((google ? 'related:' : 'labs:') + user.id, google ? 20 : 80, 86400))) return redirect(res, kwUrl(site, k, noticeQuery(user, 'That is a lot of keyword lookups for one day. Try again tomorrow.')));
+  // the search counts in this hour's SerpApi searches, which checks share (jobs.js): when they are used, it waits
+  const later = () => redirect(res, kwUrl(site, k, noticeQuery(user, html.relatedWaitText(store.nextHourAt()))));
+  if (google && !(await store.takeSerpHour(1, jobs.serpHourlyCap()))) return later();
   let items = [];
   try { items = await kwLib.related(k.text, site.project.country, site.project.language, 15); }
-  catch (e) { await alerts.report(google ? 'serpapi' : 'dataforseo', e, 'related searches'); return redirect(res, kwUrl(site, k, noticeQuery(user, google ? 'Related searches could not be loaded right now. Try again in a little while.' : alerts.KEYWORD_DATA_TEXT))); }
+  catch (e) {
+    if (google && (await engines.serpHourUsed(e))) { await store.fillSerpHour(jobs.serpHourlyCap()); return later(); }
+    await alerts.report(google ? 'serpapi' : 'dataforseo', e, 'related searches');
+    return redirect(res, kwUrl(site, k, noticeQuery(user, google ? 'Related searches could not be loaded right now. Try again in a little while.' : alerts.KEYWORD_DATA_TEXT)));
+  }
   if (google) await store.addSerp(1);
   await store.saveDraft(site.id, 'rel:' + k.id, { list: items, at: Date.now(), from });
   redirect(res, kwUrl(site, k) + '#related');

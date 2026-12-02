@@ -365,6 +365,27 @@ async function addSerp(n) {
   return used;
 }
 async function serpThisMonth() { return parseInt((await kv.command('GET', 'serp:' + monthOf())) || '0', 10) || 0; }
+// The SerpApi searches of this clock hour (UTC). SerpApi's plans allow a number of searches an hour (50 on the free
+// plan). A check counts a search before it sends it, so calls running at the same time cannot pass the cap together,
+// and the hour's count is set to the cap when SerpApi says the hour's searches are used.
+const hourOf = (t) => new Date(t || Date.now()).toISOString().slice(0, 13);
+function nextHourAt(t) { const d = new Date(t || Date.now()); d.setUTCMinutes(60, 0, 0); return d.getTime(); }
+const HOUR_KEEP_S = 2 * 3600;
+async function addSerpHour(n) {
+  if (!n) return 0;
+  const key = 'serph:' + hourOf();
+  const used = await kv.incrBy(key, n);
+  if (used === n) await kv.expire(key, HOUR_KEEP_S);
+  return used;
+}
+// Counts n searches for this hour when the hour stays within cap; false, with nothing counted, when it would not.
+async function takeSerpHour(n, cap) {
+  const used = await addSerpHour(n);
+  if (used > cap) { await addSerpHour(-n); return false; }
+  return true;
+}
+async function serpThisHour() { return parseInt((await kv.command('GET', 'serph:' + hourOf())) || '0', 10) || 0; }
+async function fillSerpHour(cap) { return kv.command('SET', 'serph:' + hourOf(), String(cap), 'EX', String(HOUR_KEEP_S)); }
 
 /* ---------- audits, drafts, reports ---------- */
 // Site health results. Only what was read through the Webflow Data API counts: a record left by the version that
@@ -411,6 +432,6 @@ module.exports = {
   day, HISTORY_KEEP, RESULTS_KEEP,
   getUser, saveUser, findUserByEmail, createLoginToken, peekLoginToken, consumeLoginToken, loginRateOk, rateOk, allUserIds, saveOauthState, takeOauthState, dueForTokenCheck, tokenCheckAgainSoon, tokenCheckCursor, setTokenCheckCursor, TOKEN_CHECK_EVERY, ACCOUNT_KEEP_DAYS, ACCOUNT_KEEP_MS, newUser, addConnection, tokenOf, tokenForSite,
   primaryUrl, bareHost, domainsOf, localeOf, newSite, normalizeSite, refreshMeta, getSite, getSites, saveSite, updateSite, allSiteIds, deleteSite, enforceLimit, removeConnection, disconnectSites, keywordCount,
-  monthOf, usageOf, addUsage, SEARCH_ENGINES, createRun, getRun, saveRun, activeRunIds, takeTasks, requeue, tasksLeft, saveResult, results, resultCount, endRun, pushHistory, history, expireRun, takeCalls, callsToday, addSerp, serpThisMonth,
+  monthOf, usageOf, addUsage, SEARCH_ENGINES, createRun, getRun, saveRun, activeRunIds, takeTasks, requeue, tasksLeft, saveResult, results, resultCount, endRun, pushHistory, history, expireRun, takeCalls, callsToday, addSerp, serpThisMonth, hourOf, nextHourAt, addSerpHour, takeSerpHour, serpThisHour, fillSerpHour,
   getAudit, saveAudit, getDraft, saveDraft, ensureReportToken, siteIdForReport, deleteReport, deleteUser, digestDone, lock, unlock
 };
