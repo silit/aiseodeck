@@ -10,14 +10,14 @@ cms:write: drafts, POST /v2/collections/{collection_id}/items with isDraft true,
 No schema operation, no other beta endpoint, no Custom Code API, no request to a published website.
 
 WHY THE LAST REVIEW SAW OLD FILES
-The findings quote the panel source and the scope justification of our first submission (16 Nov): "Add FAQ schema", "reads your published pages" and the three schema operations are in nothing we sent on 25 Nov. Two facts on our side: for this app "Publish extension version" offers internal testing only, and in an App Update the form shows its scope justification field only when the scopes change. Ours did not change. So this time the review files name the installed version and its checksums, and the scope justification is above.
+The findings quote our first submission (16 Nov): "Add FAQ schema", "reads your published pages" and the three schema operations are in nothing we sent on 25 Nov. Two facts on our side: for this app "Publish extension version" offers internal testing only, and in an App Update the form shows its scope justification field only when the scopes change. Ours did not change. So this time the review files name the installed version and its checksums, and the scope justification is above.
 
 1. REVIEW FILES = INSTALLED PANEL
 Panel version 2.1.1 is the version installed on the testing site (published for internal testing on 1 December 2026). The panel shows "AI SEO Deck panel 2.1.1" at the foot of every screen (demo video 2:36). The review ZIP holds its seven files byte for byte and a README ending with the SHA-256 of the bundle and of each file.
 bundle.zip 139,517 bytes, SHA-256 28d3d348930ca24c57f494c9641439b2dce98bf68e4e52283486e2d5d1ba6fdd
 review.zip 143,545 bytes, SHA-256 b13de270a7ed7bdc32d7743d0cd55ca2d36efa5a9f4aae257d273f579b9bac6e
 Also at https://github.com/silit/aiseodeck/raw/main/assets/marketplace/resubmission-2026-12/review.zip
-Preflight on these two files: RECEIPT (RESULT).
+Preflight on these two files: wfpre_c8f3b8bb8b4f0848d6354ae50a7356fe (0 blockers, 0 required updates; 1 suggestion, the panel's HTTPS call to our API; no runtime to test, the app adds no script to published sites).
 
 2. SCHEMA
 No schema feature is active in the deployed build. Nothing reads or writes schema markup; the old routes answer 404. The only call outside /v2 is POST /beta/token/resolve, for the identity of the Designer panel.
@@ -34,4 +34,4 @@ HOW TO TEST
 ACCESS AND PRICES
 @webflow.com accounts get the Agency plan with no card, permanently; another address uses the access code under Account, Plan. USD: Free 0; Solo 19/month or 190/year; Studio 49 or 490; Agency 149 or 1,490; 7-day trial, charged on day 8.
 
-CHECKS: test/app.js 478 passed, test/panel.js 74, test/contrast.js 81. End-to-end on the live app and the testing site: 1 December 2026.
+CHECKS: test/app.js 478 passed, test/panel.js 74, test/contrast.js 81. End-to-end on the live app and the testing site: 1 and 2 December 2026.

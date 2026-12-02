@@ -1,12 +1,14 @@
 # Marketplace submission: what goes into each field of the form
 
+**Second resubmission, December 2026: not submitted yet.** After the review of 30 November 2026 (ticket #1225904). Its texts and files are in `assets/marketplace/resubmission-2026-12/`. The rows that change for it: the Preflight receipt, the source map artifact, the developer notes, the screenshots (made again on 1 December 2026) and the demo video. `docs/resubmission-2-checklist.md` is ticked before Submit.
+
 **Submitted on 25 November 2026 at 10:49 (Europe/Istanbul).** Webflow's answer: "Thank you! Your submission has been received.", Reference ID `c9a4039e-4b94-4ad1-81a1-10cc77f4c3a8`, and by email ticket #1225904 ("No action required at the moment"). The review and its outcome come on that email thread, in the info@silitlabs.com mailbox. The page names 10 to 15 business days.
 
 The form is at developers.webflow.com/submit. That page shows `https://webflow-app-form.webflow.io/app-form/complete-form` in a frame, and the form can be opened at that address itself. "Sign in with Webflow" opens Webflow's authorize screen for its own app "Marketplace Submission Form" (it reads the authorized user and the sites); the Silit Labs Workspace was chosen there. The fields below are the ones the form had on 25 November 2026, with the values entered for this resubmission. The form keeps the text as a draft in the browser. It does not keep files: after a reload, "Resume draft" brings the text back and the five screenshots and the review ZIP are uploaded again.
 
 Every statement here was checked against the build on `main`. Change this file only together with the app. Limits read in the form: short description 100 characters, long description 10,000, the alt text of a screenshot 256, notes 5,000, access credentials 2,000, backend runtime version 40, five features, four to five screenshots of 1280 x 846 and at most 2 MB each, an icon of 900 x 900 as a PNG of at most 50 KB.
 
-The texts as they were entered are in `assets/marketplace/resubmission-2026-11/`: the long description, the notes and the access text (with a placeholder where the access code goes).
+The texts as they were entered are in `assets/marketplace/resubmission-2026-11/`: the long description, the notes and the access text (with a placeholder where the access code goes). For the second resubmission the notes, the scenes of the demo video and the review ZIP are in `assets/marketplace/resubmission-2026-12/`; the long description and the access text stay those of `resubmission-2026-11/`.
 
 ### What the form checks by itself
 
@@ -22,7 +24,7 @@ Learned while filling it on 24 and 25 November 2026:
 
 | Field | Value |
 | --- | --- |
-| App Review Preflight receipt | `wfpre_ac0fe18c274fefca44b42bbe32f422bb`, from the run of 24 November 2026 on the `bundle.zip` and `review.zip` named under App details |
+| App Review Preflight receipt | `wfpre_c8f3b8bb8b4f0848d6354ae50a7356fe`, from the run of 2 December 2026 at 11:14 on the `bundle.zip` and `review.zip` of panel 2.1.1 named under App details (0 security blockers, 0 required updates, 1 suggested update). The run of 24 November 2026 gave `wfpre_ac0fe18c274fefca44b42bbe32f422bb`. |
 | Submission type | App Update (see "What the form checks by itself") |
 | What kind of app update | App functionality, permissions, or bundle |
 | App name | AI SEO Deck. The field is locked in an update. |
@@ -73,10 +75,10 @@ Read in the app's settings on 24 November 2026, and as this build expects: redir
 | Update App Screenshots | On |
 | App screenshots | The five pictures under "Screenshots" below, in that order, each with its alt text. |
 | Update Features Overview | On, with the five lines under "Features overview" below. |
-| Source map artifact | `extension/review.zip`, made by `node scripts/package-extension.js` from the final `bundle.zip`. Built on 24 November 2026: `bundle.zip` 137,756 bytes, SHA-256 `a2d5856f28cedb96e77c95a86ae3084f05b9b03387407a50c8c1082b7dd1fe97`; `review.zip` 140,346 bytes, SHA-256 `06d32b2fce8890b3612b4897143e655ff4d806c912e225c6f054287e02d715e3`. The two files are kept on the owner's computer in `Downloads\aiseodeck-submission`; a new run of the bundler gives a file with another checksum, so these are the ones to upload. |
+| Source map artifact | `review.zip` of panel 2.1.1, made by `node scripts/package-extension.js` on 1 December 2026: 143,545 bytes, SHA-256 `b13de270a7ed7bdc32d7743d0cd55ca2d36efa5a9f4aae257d273f579b9bac6e`, from `bundle.zip` 139,517 bytes, SHA-256 `28d3d348930ca24c57f494c9641439b2dce98bf68e4e52283486e2d5d1ba6fdd`. The two files are on the owner's computer in `Downloads\aiseodeck-resubmission-2\panel-2.1.1`, and the review ZIP is also in `assets/marketplace/resubmission-2026-12/`. Before that, built on 24 November 2026: `bundle.zip` 137,756 bytes, SHA-256 `a2d5856f28cedb96e77c95a86ae3084f05b9b03387407a50c8c1082b7dd1fe97`; `review.zip` 140,346 bytes, SHA-256 `06d32b2fce8890b3612b4897143e655ff4d806c912e225c6f054287e02d715e3`. The two files are kept on the owner's computer in `Downloads\aiseodeck-submission`; a new run of the bundler gives a file with another checksum, so these are the ones to upload. |
 | Update URLs & Developer Notes | On |
 | Website URL | https://aiseodeck.silitlabs.com |
-| Developer notes | A summary of `REVIEW.md` in 4,829 characters (the field takes 5,000), which starts by linking to `REVIEW.md` in the public repository for the detail and the evidence. The text is in `assets/marketplace/resubmission-2026-11/notes.txt`. |
+| Developer notes | `assets/marketplace/resubmission-2026-12/notes.txt`, 4,903 characters, all ASCII (the field takes 5,000): the link to `REVIEW.md`, the new scope justification first (the form hides its scope field while the scopes are unchanged), then the four review points, how to test, access, prices and checks. The notes of 25 November were in `resubmission-2026-11/notes.txt` (4,829 characters). |
 | Published testing site | https://aiseodeck-demo.webflow.io (this build is installed on it and the site is connected; the form checks the address) |
 | Update App Access Credentials | On |
 | App access credentials | The text in `assets/marketplace/resubmission-2026-11/credentials.txt` (935 characters before the code): no login is needed, because reviewers install with their own Webflow account from the Install URL; an account on an @webflow.com address is on the Agency plan, the highest, automatically and for as long as it exists; a reviewing account on another address opens Account and, under Plan, enters the access code in the field "Access code"; coming back later is by "Sign in" and a one-time link; and the test site. The access code is the value of `COMPLIMENTARY_CODE` in Vercel. The owner types it into the form himself; it is written nowhere else. |
@@ -107,7 +109,7 @@ A sixth picture is ready in case one is swapped: `extra-site-health.png`. Alt te
 | Field | Value |
 | --- | --- |
 | Update Support Information | On |
-| Review team demo video URL | https://youtu.be/C_RxaD_-Rz4 (unlisted, 4 minutes 26 seconds, 1920 x 1080, recorded on the live app on 24 November 2026, with the install denied and approved). It plays for a viewer who is not signed in; checked on 25 November 2026. |
+| Review team demo video URL | https://youtu.be/eY5kpZCPZ8w (unlisted on the owner's channel, 4 minutes 5 seconds, 1920 x 1080, recorded on the live app and the testing site on 1 December 2026; chapters in its description; review point 3 at 1:57, point 1 at 2:36, point 4 at 2:53). It plays for a viewer who is not signed in; checked on 2 December 2026. The video of 24 November was https://youtu.be/C_RxaD_-Rz4. |
 | Documentation URL | https://aiseodeck.silitlabs.com/docs |
 | Privacy policy URL | https://aiseodeck.silitlabs.com/privacy |
 | How can users reach support? | By email at info@silitlabs.com, answered within one business day. The address is on the website and in the AI SEO Deck guide. |
@@ -192,7 +194,7 @@ AI SEO Deck is made by Silit Labs. It is not affiliated with or endorsed by Webf
 ## What was checked before this text was entered
 
 - Checked at Polar on 23 November 2026: a monthly and a yearly product exist for Solo, Studio and Agency at these prices; "Trial conversion reminder" is on under Customer Notifications (Polar sends it 3 days before a 7-day trial ends); "Prevent trial abuse" is on under Subscriptions, and it counts a trial of any Silit Labs product, which is why the texts say one trial per customer across our products.
-- The demo video shows this build: the install denied and approved, setup, the first check, Site health reading from Webflow, a page fix and a keyword fix with "Now in Webflow" next to the suggestion, the panel in the Designer, Disconnect and connecting again, where to uninstall, and the prices. Its scenes and captions are in `assets/marketplace/resubmission-2026-11/demo-video-scenes.json`.
+- The demo video shows this build: the install denied and approved, setup, the first check, Site health reading from Webflow, a page fix and a keyword fix with "Now in Webflow" next to the suggestion, the panel in the Designer, Disconnect and connecting again, where to uninstall, and the prices. Its scenes and captions are in `assets/marketplace/resubmission-2026-11/demo-video-scenes.json`. The video of the second resubmission adds the four review points: an unpublished change that the app shows while the published page does not, the panel's version 2.1.1 in the Designer, and Apply bound to its page across two pages; its scenes are in `assets/marketplace/resubmission-2026-12/demo-video-scenes.json`.
 - The logo: a logomark at 900 x 900, no text, on a solid background.
 
 ## The new version of the panel (Publish extension version)
@@ -205,7 +207,7 @@ Where: Silit Labs Workspace, Apps & Integrations, Develop, the AI SEO Deck row, 
 | Select distribution | **Publish for internal testing (Workspace only)**. The other choice is greyed out until the app is in the Marketplace ("Submit an App before publishing a Designer Extension for review"). |
 | Submission version notes | Required. The field comes filled with four headings; keep them and put the text below under them. |
 
-The published versions were three, all of 15 November 2026, each with a one-line note. The fourth was published on 24 November 2026 from the `bundle.zip` named above, for internal testing, with the notes below.
+The published versions were three, all of 15 November 2026, each with a one-line note. The fourth was published on 24 November 2026 from the `bundle.zip` named above, for internal testing, with the notes below. Panel 2.1.0 and then 2.1.1 followed on 1 December 2026, for internal testing as well; 2.1.1 is the one installed for the second resubmission (see `REVIEW.md`).
 
 ---
 
