@@ -858,22 +858,33 @@ ${webflowDomains(site)}
 
 /* ---------- site page ---------- */
 
+// Google AI Overviews and AI Mode wait for the next hour of SerpApi searches (jobs.workRun): the words for it.
+const inMinutes = (ms) => plural(Math.max(1, Math.ceil(ms / 60000)), 'minute');
+function googleWaitText(waitUntil, now) {
+  return `Google AI Overviews and AI Mode wait for the next hour: SerpApi, which reads Google for AI SEO Deck, allows a set number of searches an hour. Their answers come in about ${inMinutes(waitUntil - (now || Date.now()))}, and the check finishes when they are in. You can close this page; the check goes on by itself.`;
+}
+function relatedWaitText(waitUntil, now) {
+  return `Google's related searches can be loaded again in about ${inMinutes(waitUntil - (now || Date.now()))}: SerpApi, which reads Google for AI SEO Deck, allows a set number of searches an hour.`;
+}
 function progressHtml(site, progress) {
   if (!site.sched || !site.sched.runId) return '';
   const total = (progress && progress.total) || 0;
   const done = (progress && progress.done) || 0;
   const w = total ? Math.round((done / total) * 100) : 4;
-  return `<div class="notice" id="progress" aria-live="polite"><b>Checking now.</b> <span id="pdone">${done}</span> of <span id="ptotal">${total}</span> AI answers read. Keep this page open to speed it up, or come back later.<div class="progress"><i id="pbar" style="width:${w}%"></i></div></div>`;
+  const wait = progress && progress.waitUntil > Date.now() ? `<p class="small" id="pwait" style="margin-top:8px">${esc(googleWaitText(progress.waitUntil))}</p>` : '';
+  return `<div class="notice" id="progress" aria-live="polite"><b>Checking now.</b> <span id="pdone">${done}</span> of <span id="ptotal">${total}</span> AI answers read. Keep this page open to speed it up, or come back later.<div class="progress"><i id="pbar" style="width:${w}%"></i></div>${wait}</div>`;
 }
 // A value written into a page script: JSON, with "<" escaped so it can never close the script element.
 const jsValue = (v) => JSON.stringify(v).replace(/</g, '\\u003c');
 const PUMP = (siteId) => `
-(function(){var id=${jsValue(siteId)};var stop=false;var shown=0;
+(function(){var id=${jsValue(siteId)};var stop=false;var shown=0;var paused=false;
 function show(j){var d=document.getElementById('pdone');if(j&&j.total&&d&&j.done>=shown){shown=j.done;d.textContent=j.done;document.getElementById('ptotal').textContent=j.total;document.getElementById('pbar').style.width=Math.round(j.done/j.total*100)+'%';}}
-function peek(){if(stop)return;fetch('/app/run/progress?id='+encodeURIComponent(id),{headers:{Accept:'application/json'}}).then(function(r){return r.json()}).then(show).catch(function(){}).then(function(){if(!stop)setTimeout(peek,5000);});}
+function note(t){var p=document.getElementById('progress');if(!p)return;var n=document.getElementById('pwait');if(!n){p.insertAdjacentHTML('beforeend','<p class="small" id="pwait" style="margin-top:8px"></p>');n=document.getElementById('pwait');}n.textContent=t;}
+function peek(){if(stop)return;if(paused){setTimeout(peek,5000);return;}fetch('/app/run/progress?id='+encodeURIComponent(id),{headers:{Accept:'application/json'}}).then(function(r){return r.json()}).then(show).catch(function(){}).then(function(){if(!stop)setTimeout(peek,5000);});}
 function step(){if(stop)return;fetch('/app/run/pump',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'id='+encodeURIComponent(id)}).then(function(r){return r.json()}).then(function(j){
 show(j);
-if(j.finished||j.idle){stop=true;location.reload();return;}if(j.budget){stop=true;var p=document.getElementById('progress');if(p)p.insertAdjacentHTML('beforeend','<p class="small" style="margin-top:8px">Checks are paused for a while. They continue on their own; you do not need to keep this page open.</p>');return;}setTimeout(step,j.busy?4000:600);}).catch(function(){setTimeout(step,8000);});}
+if(j.finished||j.idle){stop=true;location.reload();return;}if(j.budget){stop=true;var p=document.getElementById('progress');if(p)p.insertAdjacentHTML('beforeend','<p class="small" style="margin-top:8px">Checks are paused for a while. They continue on their own; you do not need to keep this page open.</p>');return;}
+if(j.wait&&j.waitText)note(j.waitText);paused=!!j.pause;setTimeout(step,j.pause?60000:j.busy?4000:600);}).catch(function(){setTimeout(step,8000);});}
 step();setTimeout(peek,5000);})();`;
 
 /* ---------- the site shell: sidebar, page head ---------- */
@@ -1507,4 +1518,4 @@ ${(site.keywords || []).length ? deckTable(site, { engines: d.engines, link: fal
 }
 
 module.exports = {
-  partialWhy, UNINSTALL_HOW, donePage, issueLabel, allEnginesCount, freeEnginesText, esc, layout, errorPage, loginPage, loginConfirm, dashboard, setupPage, sitePage, keywordPage, fixPage, settingsPage, startPage, waitPage, reportPage, deckTable, fixNext, highlight, plainAnswer, answerBlock, lineChart, verdictText, longDay, COUNTRIES, LANGS };
+  partialWhy, UNINSTALL_HOW, googleWaitText, relatedWaitText, donePage, issueLabel, allEnginesCount, freeEnginesText, esc, layout, errorPage, loginPage, loginConfirm, dashboard, setupPage, sitePage, keywordPage, fixPage, settingsPage, startPage, waitPage, reportPage, deckTable, fixNext, highlight, plainAnswer, answerBlock, lineChart, verdictText, longDay, COUNTRIES, LANGS };

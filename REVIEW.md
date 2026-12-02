@@ -2,7 +2,7 @@
 
 Reply to the review of 30 November 2026 (ticket #1225904). The notes field of the submission form takes 5,000 characters, so the form carries a summary of this file and links here for the detail and the evidence. Everything in this file describes the build that is live at aiseodeck.silitlabs.com and version 2.1.1 of the Designer panel. `https://aiseodeck.silitlabs.com/version` names the commit of this public repository that is deployed, so the backend code that answers a request can be read at that commit.
 
-Status: panel 2.1.1 published for internal testing and installed on the testing site on 1 December 2026; the backend code of commit `75d4a15` deployed (later commits on `main` change documents only); end-to-end run on 1 and 2 December 2026; demo video of 1 December 2026; Preflight receipt `wfpre_c8f3b8bb8b4f0848d6354ae50a7356fe` (2 December 2026); submitted on 2 December 2026 at 11:51 (Europe/Istanbul), Reference ID `9c1eb418-fe64-4063-be42-0e8f13d07793`.
+Status: panel 2.1.1 published for internal testing and installed on the testing site on 1 December 2026; at the submission, the backend code of commit `75d4a15` deployed; on 2 December 2026, after the submission, one backend change deployed: Google AI Overviews and AI Mode wait for the next hour when SerpApi's searches of an hour are used, instead of showing "Could not read" (see "Google answers and SerpApi's hourly limit"; the panel, its files, the scopes and every Webflow call are unchanged); end-to-end run on 1 and 2 December 2026; demo video of 1 December 2026; Preflight receipt `wfpre_c8f3b8bb8b4f0848d6354ae50a7356fe` (2 December 2026); submitted on 2 December 2026 at 11:51 (Europe/Istanbul), Reference ID `9c1eb418-fe64-4063-be42-0e8f13d07793`.
 
 ## What the review of 30 November read, and why it was not this build
 
@@ -132,6 +132,17 @@ The server reads, checks and writes the primary locale only, and the web app say
 - **When the user asks for a suggestion**, the title, description and part of the text of that page, as the Webflow API returns them (at most 6,000 characters), go to one AI provider to write it.
 - Nothing else leaves. The privacy policy lists what is stored and for how long.
 
+## Google answers and SerpApi's hourly limit
+
+Changed on 2 December 2026, after the submission. Google AI Overviews and AI Mode are read through SerpApi, whose plans allow a number of searches an hour (50 on its free plan).
+
+- A check uses at most 45 SerpApi searches in a clock hour (`SERPAPI_HOURLY_CAP`), counted before each search is sent. Past that, the Google tasks of a check wait in its queue for the next hour while the other engines answer. They are not tried, not counted as failed, and the check finishes when they are in.
+- When SerpApi answers 429, its Account API (`GET https://serpapi.com/account.json`, free and not counted as a search; only the key is sent) tells the hour's limit from an account with no searches left. The hour: the task waits as above, with no attempt counted. No searches left: the task fails once and the owner gets an email, as before.
+- A check waits for SerpApi in at most 3 different hours in which SerpApi refused it; after that a refusal fails like any other error, so every check ends.
+- The page that shows the check says that Google waits for the next hour and for how many minutes, and asks the server again once a minute instead of at once. The guide says it in section 3. **Show related searches** uses one search of the same hour and, when the hour is used, says when it can be used again.
+- Before this change, a 429 from SerpApi was tried three times and then shown as "Could not read".
+- Nothing in Webflow changed: no Webflow call, scope or write, and nothing in the Designer panel. Tests: `node test/app.js`, sections "keywords: add, plan limit, related" (the open page during a check), "keyword data off" (related searches) and "plain errors for customers, alerts for the owner" (the queue, SerpApi's 429 and its Account API, the 3 hours, the counts).
+
 ## Prices and access for review
 
 All prices in US dollars. Free: USD 0, 3 keywords on 1 site, monthly checks on 3 engines, no Apply. Solo: USD 19 a month or USD 190 a year. Studio: USD 49 a month or USD 490 a year. Agency: USD 149 a month or USD 1,490 a year. Paid plans start with a 7-day free trial, once per customer across the products of Silit Labs: Polar takes a card, charges nothing during the trial, emails a reminder before it ends, and charges the plan's price on day 8 unless the user cancels.
@@ -158,5 +169,6 @@ All prices in US dollars. Free: USD 0, 3 keywords on 1 site, monthly checks on 3
 
 ## Checks run on this build
 
-- `node test/app.js`: 478 passed, 0 failed. `node test/panel.js`: 74 passed. `node test/contrast.js`: 81 passed. Run on 1 December 2026 at commit `75d4a15`. Commits after it change documents only (`REVIEW.md`, `docs/`, `assets/`), so the code at the commit `/version` names is the same.
+- At the submission: `node test/app.js` 478 passed, 0 failed; `node test/panel.js` 74 passed; `node test/contrast.js` 81 passed. Run on 1 December 2026 at commit `75d4a15`.
+- After the change of 2 December 2026 (Google answers and SerpApi's hourly limit): `node test/app.js` 497 passed, 0 failed (19 new tests); `node test/panel.js` 74 passed; `node test/contrast.js` 81 passed.
 - End-to-end on the live app with the testing site, 1 December 2026: the install denied (Cancel on Webflow's screen; the app says it has no access and stored nothing) and approved; Disconnect, then Connect with no Webflow screen; Setup with the address read from Webflow and keyword ideas from the home page; the first check, with an answer from every engine (ChatGPT, Gemini, Claude, Grok, and Google AI Overviews and AI Mode through SerpApi); a keyword's answers and its related searches; Site health with the list of its API calls; the unpublished-change test of review point 3; a suggestion with its calls and Apply to Webflow; the panel 2.1.1 in the Designer, the binding across two pages, Apply to this page and both values in Page settings; the editor reading a Page settings change; where Uninstall App is in Webflow. Contact got its title and description back afterwards. On 2 December 2026: keyword fixes for "executive coaching for founders" (best page `/`), Apply with the title and description and five answers as draft items in Posts; the five drafts were seen in the Designer's CMS as Draft, Not Published, and the home page got its title and description back. The testing site stays installed and connected.

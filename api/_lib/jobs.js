@@ -45,6 +45,26 @@ async function allowedKeywords(site, user, limits) {
 // the other engines only, and the rest of the month stays for the checks people start (first checks, new keywords,
 // Check now and Check again), which are never held back.
 function scheduledShare() { const n = parseInt(process.env.SERPAPI_SCHEDULED_SHARE || '', 10); return n >= 0 ? n : 150; }
+// SerpApi's plans also allow a number of searches an hour (the free plan 50). Checks use at most SERPAPI_HOURLY_CAP of
+// them in a clock hour (45 by default). Past that, or when SerpApi itself says the hour's searches are used, the tasks
+// of Google AI Overviews and AI Mode wait in the queue for the next hour while the other engines go on: they are not
+// tried, not counted as failed, and nobody is alarmed. SerpApi's refusals make a check wait in at most
+// SERP_REFUSED_HOURS different hours; after that a refusal fails like any other error, so every check ends.
+function serpHourlyCap() { const n = parseInt(process.env.SERPAPI_HOURLY_CAP || '', 10); return n > 0 ? n : 45; }
+const usesSerp = (engine) => store.SEARCH_ENGINES.includes(engine) && engines.googleSource() === 'serpapi';
+const SERP_REFUSED_HOURS = 3;
+async function waitForNextHour(run, e) {
+  if (!(await engines.serpHourUsed(e))) return false; // the account has no searches left: the owner is told
+  const hours = Array.isArray(run.serpRefused) ? run.serpRefused : [];
+  const hour = store.hourOf();
+  if (!hours.includes(hour)) {
+    if (hours.length >= SERP_REFUSED_HOURS) return false;
+    run.serpRefused = hours.concat(hour);
+  }
+  await store.fillSerpHour(serpHourlyCap());
+  log.info('[aiseodeck] SerpApi says this hour\'s searches are used: Google waits for the next hour');
+  return true;
+}
 async function enginesForRun(limits, reason) {
   const list = engines.forLimits(limits);
   if (reason !== 'scheduled' || engines.googleSource() !== 'serpapi' || !list.some((e) => store.SEARCH_ENGINES.includes(e))) return list;
@@ -197,12 +217,18 @@ async function doTask(run, task, deadline) {
   const unit = (run.units || []).find((u) => u.id === uid);
   const field = uid + '|' + engine;
   if (!unit) return 'skip';
-  if (!(await store.takeCalls(1))) { await store.requeue(run.id, task); return 'budget'; }
+  const serp = usesSerp(engine);
+  // this hour's Google searches are used: the task waits in the queue for the next hour (workRun puts it back)
+  if (serp && !(await store.takeSerpHour(1, serpHourlyCap()))) return 'later';
+  if (!(await store.takeCalls(1))) { if (serp) await store.addSerpHour(-1); await store.requeue(run.id, task); return 'budget'; }
   const timeoutMs = Math.min(40000, Math.max(5000, (deadline || Date.now() + 40000) - Date.now() - 2000));
   const base = { p: uid, k: unit.k, q: unit.q, e: engine };
   try {
     const ans = await engines.ask(engine, unit.text, { country: run.project.country, language: run.project.language, timeoutMs });
-    if (ans.searches) await store.addSerp(ans.searches);
+    if (ans.searches) {
+      await store.addSerp(ans.searches);
+      if (serp && ans.searches > 1) await store.addSerpHour(ans.searches - 1); // the first one was counted before the call
+    }
     if (ans.none) { // Google showed no AI answer for this search
       await store.saveResult(run.id, field, Object.assign(base, { ok: true, none: true, at: Date.now(), ms: ans.ms, model: ans.model }));
       return 'ok';
@@ -213,6 +239,8 @@ async function doTask(run, task, deadline) {
   } catch (e) {
     // a timeout caused by our own short time window is not the engine's fault: try again without counting it
     if (e.message === 'timed out' && timeoutMs < 40000) { await store.requeue(run.id, windowRetry(uid, engine, attempt)); return 'retry'; }
+    // SerpApi refused the search because this hour's searches are used: no attempt is counted, it waits for the next hour
+    if (serp && e.status === 429 && (await waitForNextHour(run, e))) return 'later';
     // a refused account (credit ran out, key stopped working) tells the owner and is not tried again in this check
     const kind = await alerts.report(alerts.serviceOf(engine), e, 'answers from ' + (engines.LABEL[engine] || engine));
     if (e.retry && kind !== 'account' && attempt + 1 < MAX_ATTEMPTS) { await store.requeue(run.id, uid + '|' + engine + '|' + (attempt + 1)); return 'retry'; }
@@ -235,6 +263,11 @@ async function workRun(runId, deadline) {
     let empty = false;
     const engineOf = (t) => String(t).split('|')[1];
     const free = (t) => (busy[engineOf(t)] || 0) < (engines.PARALLEL[engineOf(t)] || 2);
+    // Once this hour's Google searches are used, Google's tasks are set aside here and go back to the queue at the end,
+    // so the other engines' tasks behind them are worked on.
+    let serpFull = false;
+    const parked = [];
+    const park = () => { if (serpFull) queue = queue.filter((t) => (usesSerp(engineOf(t)) ? (parked.push(t), false) : true)); };
     for (;;) {
       if (out.budget || deadline - Date.now() < 12000) break; // not enough time left to wait for another answer
       const msLeft = deadline - Date.now();
@@ -242,6 +275,7 @@ async function workRun(runId, deadline) {
       if (!empty && queue.length < 36 && !queue.some((t) => free(t) && canStartTask(t, msLeft))) {
         const more = await store.takeTasks(runId, 12);
         if (!more.length) empty = true; else queue.push(...more);
+        park();
       }
       // start what each engine's limit of parallel calls allows
       for (let i = 0; i < queue.length; i++) {
@@ -253,6 +287,7 @@ async function workRun(runId, deadline) {
         busy[engine] = (busy[engine] || 0) + 1;
         const p = doTask(run, task, deadline).then((r) => {
           if (r === 'ok') out.ok++; else if (r === 'failed') out.failed++; else if (r === 'retry') out.retry++; else if (r === 'budget') out.budget = true;
+          else if (r === 'later') { serpFull = true; parked.push(task); }
         }).catch(() => { out.failed++; }).finally(() => { busy[engine]--; running.delete(p); });
         running.add(p);
       }
@@ -261,11 +296,21 @@ async function workRun(runId, deadline) {
         break; // nothing left that can start in this window: the rest goes back to the queue
       }
       await Promise.race(running); // a slot frees up
+      park();
     }
     await Promise.all(running);
-    // tasks taken but not started go back to the queue
-    if (queue.length) await store.requeue(runId, ...queue);
-    if (out.ok || out.failed) { run.lastProgressAt = Date.now(); await store.saveRun(run); }
+    park();
+    // tasks taken but not started go back to the queue, and so do Google's tasks that wait for the next hour
+    if (queue.length || parked.length) await store.requeue(runId, ...queue, ...parked);
+    if (serpFull) {
+      out.later = true;
+      out.waitUntil = store.nextHourAt();
+      // nothing but Google's tasks is left, so there is nothing to do before the next hour
+      out.waiting = !queue.length && (await store.tasksLeft(runId)) === parked.length;
+      run.serpWait = out.waitUntil;
+    }
+    if (out.ok || out.failed) run.lastProgressAt = Date.now();
+    if (out.ok || out.failed || serpFull) await store.saveRun(run);
   } finally {
     await store.unlock('run:' + runId);
   }
@@ -436,4 +481,4 @@ async function tick(opts) {
   return out;
 }
 
-module.exports = { tick, startRun, enginesForRun, workRun, maybeFinish, finishRun, runAudit, scheduleDue, accessRemoved, checkConnections, leftBehind, removedNotice, allowedKeywords, digestHtml, canStartTask, windowRetry, FULL_WINDOW_MS };
+module.exports = { tick, startRun, enginesForRun, serpHourlyCap, SERP_REFUSED_HOURS, workRun, maybeFinish, finishRun, runAudit, scheduleDue, accessRemoved, checkConnections, leftBehind, removedNotice, allowedKeywords, digestHtml, canStartTask, windowRetry, FULL_WINDOW_MS };

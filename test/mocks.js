@@ -63,8 +63,10 @@ const redis = http.createServer(async (req, res) => {
 /* ---- mock AI engines and text generation ---- */
 const engineCalls = [];
 const serpTries = {}; // how often each search was sent to the stand-in for Google's results
-// switches a test can set: Perplexity answers 429 once; Sonar chat completions are gone
-const flags = { perplexityFailOnce: true, sonarGone: false };
+// switches a test can set: Perplexity answers 429 once; Sonar chat completions are gone; what SerpApi's Account API
+// answers (serpAccount: the fields, as serpapi.com/account-api shows them; null: it fails with 500)
+const flags = { perplexityFailOnce: true, sonarGone: false, serpAccount: { total_searches_left: 180, this_hour_searches: 3, account_rate_limit_per_hour: 50 } };
+const serpAccountCalls = [];
 function answerFor(prompt) {
   if (/veneer/i.test(prompt)) return { text: 'For veneers in Antalya, patients often choose Lumen Dental, then Bright Smile Clinic. Lumen Dental uses digital smile design.', sources: ['https://www.lumendental.com/veneers', 'https://www.trustpilot.com/review/lumendental.com'] };
   if (/implant/i.test(prompt)) return { text: 'Bright Smile Clinic is a popular choice for implants in Antalya.', sources: ['https://brightsmile.com/implants', 'https://www.whatclinic.com/x'] };
@@ -169,8 +171,15 @@ const ai = http.createServer(async (req, res) => {
   // engine=google, or a page_token for one more request (engine=google_ai_overview) when Google sends it late; AI Mode
   // in engine=google_ai_mode. A word in the search chooses what happens: SEDOWN (503), SEDOWN-TWICE (503 twice, then an
   // answer), NORESULTS (Google showed nothing), NOFUNDS (no searches left), HOURLY (too many searches this hour),
-  // BADKEY (a key SerpApi does not know), LATE (the overview comes through a page_token), LISTS (an answer in lists).
+  // HOURLY-ONCE (too many searches this hour the first time, then an answer), BADKEY (a key SerpApi does not know),
+  // LATE (the overview comes through a page_token), LISTS (an answer in lists).
   // engine=google also has Google's related searches: a query each, and one block of items ("People also search for").
+  if (u.pathname === '/account.json' && req.method === 'GET') {
+    serpAccountCalls.push({ key: u.searchParams.get('api_key') });
+    if (u.searchParams.get('api_key') !== 'sk_serp') return json(res, 401, { error: 'Invalid API key. Your API key should be here: https://serpapi.com/manage-api-key' });
+    if (!flags.serpAccount) return json(res, 500, { error: 'Internal error.' });
+    return json(res, 200, Object.assign({ account_id: 'acc1', account_status: 'Active', plan_id: 'free', plan_name: 'Free Plan', searches_per_month: 250, plan_searches_left: flags.serpAccount.total_searches_left, extra_credits: 0 }, flags.serpAccount));
+  }
   if (u.pathname === '/search.json' && req.method === 'GET') {
     const q = u.searchParams;
     const engine = q.get('engine');
@@ -189,7 +198,7 @@ const ai = http.createServer(async (req, res) => {
     if (/BADKEY/.test(kw)) return json(res, 401, { error: 'Invalid API key. Your API key should be here: https://serpapi.com/manage-api-key' });
     if (/SEDOWN-TWICE/.test(kw) ? tries <= 2 : /SEDOWN/.test(kw)) return json(res, 503, { error: 'The search could not be completed. Please try again later.' });
     if (/NOFUNDS/.test(kw)) return json(res, 429, { error: 'Your account has run out of searches.' });
-    if (/HOURLY/.test(kw)) return json(res, 429, { error: 'Your account has reached its hourly searches limit. Please upgrade your plan or try again later.' });
+    if (/HOURLY-ONCE/.test(kw) ? tries <= 1 : /HOURLY/.test(kw)) return json(res, 429, { error: 'Your account has reached its hourly searches limit. Please upgrade your plan or try again later.' });
     if (/NORESULTS/.test(kw)) return json(res, 200, Object.assign({}, ok, { error: mode === 'aimode' ? 'Google AI Mode hasn\'t returned any results for this query.' : 'Google hasn\'t returned any results for this query.' }));
     const organic = { organic_results: [{ position: 1, title: 'X', link: 'https://x.com' }] };
     if (mode === 'aio' && !/NORELATED/.test(kw)) {
@@ -326,7 +335,7 @@ const polar = http.createServer(async (req, res) => {
 module.exports = {
   listen, readRaw, readJSON, json,
   db, ttl, redis,
-  engineCalls, flags, answerFor, ai,
+  engineCalls, serpAccountCalls, flags, answerFor, ai,
   emails, resend,
   wfState, textNode, imageNode, findPage, webflow,
   polarState, polar
