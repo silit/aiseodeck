@@ -8,7 +8,7 @@ Checked on 24 November 2026, on the branch `marketplace-rework`, against three s
 
 Each line says **Pass** with where it is shown, **N/A** with the reason, or **Sitting**: it can only be shown on Webflow itself, in the sitting where this build goes live and is run end to end on the test site. Nothing here is a promise of approval; it is the list of what was looked at and what the evidence is.
 
-The sitting was on 24 and 25 November 2026, and the app was submitted on 25 November 2026 (`docs/listing.md`). The lines that said Sitting now say what was seen there; two things were not tried and are named as such (a second language in the Designer, and the console of the panel).
+The sitting was on 24 and 25 November 2026, and the app was submitted on 25 November 2026. The lines that said Sitting now say what was seen there; two things were not tried and are named as such (a second language in the Designer, and the console of the panel).
 
 `npm test` on the build that was submitted: `test/app.js` 435 passed, `test/panel.js` 63 passed, `test/contrast.js` 81 passed (409, 63 and 81 when this pass was written). Every safeguard added in this pass was broken on purpose once to see a test fail.
 
@@ -34,7 +34,7 @@ Found by reading the guidelines again, and fixed:
 
 | Item | Verdict | Where it is shown |
 | --- | --- | --- |
-| Runs end to end with no crashes on basic use | Pass | `npm test` walks every flow against stand-ins for Webflow, the database, the AI engines, mail and billing. On the live app with the published test site, 24 November 2026: the eight steps of "How to test" in `REVIEW.md` all passed. What the run showed and what it changed is in the log of `docs/marketplace-resubmission.md`. |
+| Runs end to end with no crashes on basic use | Pass | `npm test` walks every flow against stand-ins for Webflow, the database, the AI engines, mail and billing. On the live app with the published test site, 24 November 2026: the eight steps of "How to test" in `REVIEW.md` all passed. |
 | No placeholder content or test data visible to users | Pass | The texts were read page by page (home, guide, privacy, terms, every app screen, the panel). The screenshots use a made-up business and the listing says so. |
 | Backend live through the review window | Pass, with one thing to look at | Vercel Pro; cron jobs call with the `Authorization` header. The database is on Upstash's free tier: a quiet tick costs 7 commands (about 2,000 a day), the hourly token pass about 2 per account. Look at the usage graph in Upstash before submitting. |
 | Demo access is ready | Pass | No credentials: the reviewer installs with a Webflow account. `@webflow.com` gets Agency automatically; the access code covers any other address. Neither expires, and such accounts are not deleted by the 30-day rule. Tests: "the access code that opens the Agency plan for a reviewing account". |
@@ -53,7 +53,7 @@ Found by reading the guidelines again, and fixed:
 | No credential fields read from a published DOM | N/A | No published page is read. |
 | Data from official APIs | Pass | Data API and Designer API only. `test/app.js`: a stand-in for the customer's published site must receive no request during the whole run. |
 | Client Secret server-side only | Pass | Environment variable; not in the bundle, the script or the repository (tracked files were scanned for anything that looks like a key). |
-| Source readable, uploaded through the version manager | Pass | Hand-written, formatted, commented. The fourth version of the panel was published with Publish extension version on 24 November 2026, from the `bundle.zip` named in `docs/listing.md`. |
+| Source readable, uploaded through the version manager | Pass | Hand-written, formatted, commented. The fourth version of the panel was published with Publish extension version on 24 November 2026, from the `bundle.zip` that `scripts/package-extension.js` checked. |
 | No source maps in `bundle.zip` | Pass | `scripts/package-extension.js` refuses a `.map` file or a `sourceMappingURL`. |
 | One `webflow.json`, real product name, no telemetry block | Pass | The script compares the bundled manifest with `{ name, apiVersion: "2", size, publicDir }` exactly. Webflow CLI 2.16.0 left the manifest untouched. |
 | The artifact verified is the artifact uploaded | Pass | The script checks the files inside `bundle.zip`, byte for byte against `extension/`, and builds the review ZIP from the bundle itself. |
@@ -157,17 +157,3 @@ Found by reading the guidelines again, and fixed:
 | Three attestations on the OAuth token | Pass | Review notes, "Tokens: the three attestations". |
 | Review account on the highest plan, not expiring, kept after approval | Pass | See "Demo access". |
 | Cross-origin pages cannot read or change authenticated answers | Pass | Session cookie is `SameSite=Lax`, `HttpOnly`, `Secure`; every POST under `/app` and the sign-in link check the origin; no CORS headers outside `/ext/*`. Tests: "cross-site posts are blocked", "another origin gets no permission to call the panel routes". |
-
-## For the sitting
-
-In the order they come up:
-
-1. Done on 24 November, by reading the app's settings: the redirect URI is `https://aiseodeck.silitlabs.com/callback`, the permissions are the six scopes, and the Designer Extension URI is `https://6af730d2ef364c450fd995ce.webflow-ext.com`, the address the server now expects. The Install URL has no field there; it goes into the form.
-2. Done. The owner set `COMPLIMENTARY_CODE` in Vercel on 24 November at 15:38. On 25 November the code form of the Account page answered "That access code is not valid." to a wrong code on the live app, which it does only when a code of 16 characters or more is set (with none it answers "Not found"). The owner typed the code into the form's access field himself.
-3. Done on 24 November: the panel's fourth version was published with **Publish extension version** (distribution: internal testing; the notes are in `docs/listing.md`). On 25 November, after the submission, the other distribution was still greyed out ("Submit an App before publishing a Designer Extension for review").
-4. Done on 24 November: the app was installed on the test site from the Install URL, once denied and then approved for that site alone.
-5. Done on 24 November: in the Designer the panel opened, showed the data of the open page (the check of the address in item 1), followed the page when another was opened and applied a title and description. The Designer was in its light appearance and so was the panel. Not done: the browser console of the panel was not read.
-6. Done on 24 November, as far as it shows from outside: the calls of the panel were answered with 200, which happens only when `POST /beta/token/resolve` names the same site; a cancelled authorization ended on the page that says nothing was stored.
-7. Done on 24 November by the owner: App Review Preflight on the final `bundle.zip` and `review.zip`. 0 security blockers, 0 required updates, 1 suggested update ("External API Calls", the panel's one call to our own server). The run is listed as "Runtime test needed" because the app loads no JavaScript on published sites. Receipt `wfpre_ac0fe18c274fefca44b42bbe32f422bb`. It raised nothing about the font files.
-8. Open: the usage graph of the database in Upstash was not looked at.
-9. Done. The demo video was made on 24 November (`docs/listing.md`, Support info). The form was filled on the night of 24 November and submitted on 25 November at 10:49; what the form checks by itself is written down in `docs/listing.md`.

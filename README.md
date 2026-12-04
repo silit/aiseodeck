@@ -8,7 +8,7 @@ The app is a Hybrid App on Webflow: a Data Client (OAuth, this server) and a Des
 
 ## Rules this build keeps (Webflow Marketplace)
 
-These came out of the review of 23 November 2026. `REVIEW.md` holds the notes for the reviewers, `docs/marketplace-resubmission.md` the findings, the rules and the plan, `docs/listing.md` the listing text. The tests check each rule.
+These came out of the review of 23 November 2026. `REVIEW.md` holds the notes for the reviewers and `docs/listing.md` the listing text. The tests check each rule.
 
 - Site data comes from the Webflow Data API only, with the scopes the user granted. The app never requests a customer's published website.
 - No feature uses a beta endpoint. The one call outside `/v2` is `POST /beta/token/resolve`, which resolves the ID token of the Designer panel.
@@ -17,7 +17,7 @@ These came out of the review of 23 November 2026. `REVIEW.md` holds the notes fo
 - The app never calls `/oauth/revoke_authorization`. Disconnect deletes what the app keeps and leaves the authorization alone. Access ends when the user uninstalls in Webflow.
 - A 401 from Webflow is never retried. It is settled with one call to `GET /v2/token/authorized_by`; refused there too, the token is forgotten and the sites of that authorization are deleted. Every stored token is asked about once every 20 hours (`/cron/tokens`), so an uninstall is noticed within a day.
 - Nothing is written to Webflow on a schedule. The user sees the current value next to the new one and presses Apply. The app never publishes a site.
-- The panel answers only its own origin, confirms every call with a fresh Webflow ID token, and gives every caller it cannot confirm the same answer.
+- The panel answers only its own origin, `https://6af730d2ef364c450fd995ce.webflow-ext.com` (the Designer Extension URI of the app), confirms every call with a fresh Webflow ID token, and gives every caller it cannot confirm the same answer.
 - The panel is styled with Webflow's CSS variables for apps (default dark theme as the fallback), drops an answer that arrives for a page the user has left, and finishes an Apply on the page it was pressed for.
 - The server writes to the primary locale only. The panel sets the title and description on the page as the Designer shows it, and says so on a site with more than one language.
 - An account with no Webflow authorization left and no paid plan is deleted 30 days after its last authorization ended.
