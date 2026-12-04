@@ -58,39 +58,9 @@ These came out of the review of 23 November 2026. `REVIEW.md` holds the notes fo
 
 Keywords are a pool shared by all sites of an account. New keywords get a first check right away, up to the plan's number of keywords in new keywords a month. An account with an `@webflow.com` email gets the Agency plan with no checkout (the review team). So does an account that enters the access code (`COMPLIMENTARY_CODE`) on its Account page, for a reviewing account on another address.
 
-Every paid plan starts with a 7-day free trial (card taken by Polar, charged on day 8 unless cancelled; one trial per account, and Polar's "Prevent trial abuse" also blocks a second trial with the same email or card). A Solo trial costs at most about $4 in AI calls.
+Every paid plan starts with a 7-day free trial (card taken by Polar, charged on day 8 unless cancelled; one trial per account, and Polar's "Prevent trial abuse" also blocks a second trial with the same email or card).
 
-Rough AI cost per answer (Nov 2026 list prices): ChatGPT about 1.1 to 2 cents (web search $10 per 1,000 calls), AI Overviews 0.4 and AI Mode 0.4 (DataForSEO live), Gemini about 0.2 within the 5,000 free grounded prompts a month and about 3 after ($14 per 1,000 search queries), Claude about 1.2 to 3 (web search $10 per 1,000), Grok about 2.5 to 4 (web search $5 per 1,000 calls plus tokens). One keyword check (10 answers) is about 18 cents (11 to 25), so about $0.78 a keyword a month with weekly checks. Worst case per month (every keyword, every check on demand and every new keyword check used): Solo about $11, Studio about $34, Agency about $114. DataForSEO Labs lookups cost 1.2 cents plus 0.012 cents per keyword. `MAX_DAILY_CALLS` (default 1500, at most about $22 a day) stops all checks for the day once reached; work continues the next day.
-
-## Kurulum (Batuhan için, sırayla)
-
-1. **Vercel**: Add New > Project > `silit/aiseodeck` reposunu içe aktar. Framework: Other. Deploy et.
-2. **Veritabanı**: Vercel projesinde Storage > Upstash Redis (Create). Değişkenler projeye otomatik eklenir. Veritabanı başka bir uygulamayla paylaşılıyorsa `KV_PREFIX=asd:` ekle; anahtarlar hiç karışmaz.
-3. **Alan adı**: Vercel > Settings > Domains > `aiseodeck.silitlabs.com` ekle. GoDaddy DNS'e Vercel'in gösterdiği CNAME kaydını gir (`cname.vercel-dns.com`).
-4. **Webflow uygulaması**: Webflow > Silit Labs workspace > Apps & Integrations > Develop > Create an App.
-   - Name: AI SEO Deck, homepage: https://aiseodeck.silitlabs.com
-   - Data Client (REST API) aç. Redirect URI: `https://aiseodeck.silitlabs.com/callback`
-   - Install URL: `https://aiseodeck.silitlabs.com/auth`. Uygulama ayarlarında bu adres için bir alan yok (24 Kasım 2026'da bakıldı); adres Marketplace başvuru formuna yazılır. Oraya asla `webflow.com/oauth/authorize...` adresi yazılmaz: her kurulum `/auth` üzerinden başlar, çünkü tek kullanımlık `state` değerini orası üretir.
-   - Scopes: Authorized user read; Sites read; Pages read and write; CMS read and write
-   - Designer Extension yapı taşını aç. Ayarlarda görünen "Designer Extension URI" bu uygulama için `https://6af730d2ef364c450fd995ce.webflow-ext.com` (içindeki kimlik uygulamanın kendi kimliği, Client ID değil). Panel sunucuyu yalnızca bu adresten çağırabilir; adres kodda yazılı (`PANEL_ORIGIN`, `api/_lib/webflow.js`). Uygulama Webflow'da yeniden oluşturulursa adres değişir: o zaman koddaki değer güncellenir.
-   - Client ID ve Client Secret'ı Vercel'e gir (bana gönderme).
-5. **AI anahtarları** (ödeme ve şartları sen onaylarsın, her birinde bütçe limiti koy):
-   - OpenAI (platform.openai.com), Google AI Studio (Gemini, ödeme hesabı bağlı olmalı), Anthropic (console.anthropic.com), xAI (console.x.ai)
-   - Perplexity şimdilik kapalı. Açmak için ücretli API kredisi gerekiyor (kayıt kredisi Agent API'de geçmiyor), sonra `PERPLEXITY_API_KEY` ve `PERPLEXITY_ENABLED=1`.
-   - SerpApi (serpapi.com, ücretsiz plan ayda 250 arama): `SERPAPI_API_KEY` (Google AI Overviews, AI Mode ve Google'ın ilgili aramaları). Planlı kontroller ayda en çok `SERPAPI_SCHEDULED_SHARE` (varsayılan 150) arama kullanır; gerisi kullanıcıların başlattığı kontrollere kalır. SerpApi'nin saatlik sınırı da var (ücretsiz planda saatte 50): kontroller bir saatte en çok `SERPAPI_HOURLY_CAP` (varsayılan 45) arama yapar, dolunca Google görevleri bir sonraki saati bekler. Plan değişirse bu değeri yeni planın saatlik sayısının biraz altına ayarla (Starter: saatte 200, yani 180).
-   - DataForSEO (app.dataforseo.com, en az $50 yükleme) isteğe bağlı: API login ve API password, ve `DATAFORSEO_KEYWORDS=1` ile anahtar kelime verisi (aylık arama hacmi, AI Overviews'da kaynak gösterilen kelimeler). Açılırsa gizlilik, şartlar, rehber ve ana sayfa metinlerine DataForSEO geri eklenir.
-6. **Polar**: Silit Labs organizasyonunda ürünler (hepsi USD):
-   - "AI SEO Deck Solo" aylık $19, "AI SEO Deck Solo Yearly" yıllık $190
-   - "AI SEO Deck Studio" aylık $49, "AI SEO Deck Studio Yearly" yıllık $490
-   - "AI SEO Deck Agency" aylık $149, "AI SEO Deck Agency Yearly" yıllık $1490
-   - Yeni bir Organization Access Token (products:read, checkouts:read, checkouts:write, subscriptions:read, subscriptions:write, customer_sessions:write)
-   - Webhook: `https://aiseodeck.silitlabs.com/billing/webhook`, API version 2026-10, olaylar: subscription.*
-   - Settings > Subscriptions > "Prevent trial abuse" açık (14 Kasım 2026'da açıldı). Ürünlere deneme süresi girmeye gerek yok, deneme her checkout'ta koddan veriliyor.
-7. **Zamanlayıcı**: Vercel Pro'da `vercel.json` içindeki iki cron işi kendiliğinden çalışır ve `CRON_SECRET` değerini `Authorization: Bearer` olarak gönderir: `/cron/tick` her 5 dakikada (kontroller), `/cron/tokens` saatte bir (Webflow'da kaldırılan uygulamayı fark etmek için). Hobby planda bunların yerine cron-job.org kullan: aynı iki adres, header `x-cron-secret: <CRON_SECRET>`.
-8. Vercel ortam değişkenlerini girip yeniden deploy et (listesi `.env.example` dosyasında).
-9. **İnceleme ekibi için erişim kodu** (isteğe bağlı ama önerilir): Vercel'de `COMPLIMENTARY_CODE` adıyla uzun ve rastgele bir değer gir (en az 16 karakter, bir şifre üreticisinden). `@webflow.com` adresli hesaplar Agency planını zaten kendiliğinden alır; bu kod, inceleyen hesabın adresi farklıysa aynı erişimi açar (Account > Plan > Access code). Aynı değeri başvuru formundaki "App access credentials" alanına yaz. Değeri bana gönderme.
-
-Not: Vercel Hobby ticari kullanıma kapalı; ücretli plan satmaya başlamadan önce Pro'ya geçmek gerekir.
+`MAX_DAILY_CALLS` (default 1500) stops all checks for the day once reached; work continues the next day.
 
 ## Designer'daki panel (Designer Extension)
 
