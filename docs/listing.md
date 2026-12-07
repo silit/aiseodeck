@@ -30,7 +30,7 @@
 | Field | Value |
 | --- | --- |
 | App preview description (short) | See if ChatGPT, Gemini, Claude, Grok and Google AI name your brand, keyword by keyword. |
-| App detail description | The text under "Long description" below, between the two rules, entered as paragraphs (7,309 characters with its markup). |
+| App detail description | The text under "Long description" below, between the two rules, entered as paragraphs (7,263 characters with its markup). |
 | App promo video URL | Empty (optional). |
 | App screenshots | The five pictures under "Screenshots" below, in that order, each with its alt text. |
 | Website URL | https://aiseodeck.silitlabs.com |
@@ -67,7 +67,7 @@ A sixth picture is ready in case one is swapped: `extra-site-health.png`. Alt te
 
 ## Long description
 
-The text between the two rules below is the "App detail description". The text exactly as it was entered, with its markup, is `assets/marketplace/resubmission-2026-11/long-description.html`.
+The text between the two rules below is the "App detail description". The text exactly as it was entered, with its markup, is `assets/marketplace/resubmission-2026-12/long-description.html` (December 2026: no website address, support email or links in the description; the documentation address stays, as the review of 8 December 2026 asked).
 
 ---
 
@@ -128,7 +128,7 @@ Disconnecting a site in AI SEO Deck deletes what it keeps about that site and ch
 
 **Documentation and support**
 
-The AI SEO Deck guide covers setup, every screen, the panel in the Designer, what is written to Webflow and when, prices, and how to disconnect or uninstall. It is under Guide on aiseodeck.silitlabs.com, at aiseodeck.silitlabs.com/docs. Support: info@silitlabs.com, answered within one business day. The business shown in the screenshots is made up.
+The AI SEO Deck guide covers setup, every screen, the panel in the Designer, what is written to Webflow and when, prices, and how to disconnect or uninstall. Read it at aiseodeck.silitlabs.com/docs. Support requests are answered within one business day. The business shown in the screenshots is made up.
 
 AI SEO Deck is made by Silit Labs. It is not affiliated with or endorsed by Webflow, OpenAI, Google, Anthropic or xAI.
 
