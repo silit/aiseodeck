@@ -18,7 +18,7 @@
 //   report:{token}        siteId for public report links
 //   calls:{day}           engine calls made that day (cost guard)
 const kv = require('./kv');
-const { seal, open, random, sha256, timingEqual } = require('./crypto');
+const { seal, open, sealedWith, reseal, keyIds, random, sha256, timingEqual } = require('./crypto');
 const { limitsFor, QUESTIONS } = require('./plans');
 
 const HISTORY_KEEP = 52;
@@ -121,6 +121,9 @@ function tokenForSite(user, site) {
   const conn = (user.connections || []).find((c) => c.id === site.connectionId);
   return conn ? tokenOf(conn) : null;
 }
+// True when a connection has a stored token that no key of this deployment opens (see crypto.js). That says nothing
+// about Webflow, so it is never a reason to remove the connection or its sites.
+function tokenLocked(conn) { return !!(conn && conn.tokenEnc) && tokenOf(conn) === null; }
 
 /* ---------- sites ---------- */
 function primaryUrl(meta) {
@@ -428,9 +431,86 @@ async function digestDone(runId) { return !(await kv.setNX('digest:' + runId, { 
 async function lock(name, ttl) { return kv.setNX('lock:' + name, { at: Date.now() }, ttl || 55); }
 async function unlock(name) { return kv.del('lock:' + name); }
 
+/* ---------- a new SESSION_SECRET (crypto.js) ---------- */
+// One account record for rekey, changed in place unless dry. move: SESSION_SECRET_NEXT is set, so tokens that
+// SESSION_SECRET opens are encrypted again with it. sig: the legacySig the account is to keep ('' for none).
+function rekeyAccount(user, move, sig, dry) {
+  const r = { tokens: 0, now: 0, next: 0, unreadable: 0, rekeyed: 0, billing: !!(user.billing && user.billing.subscriptionId), hadSig: false, addSig: false };
+  for (const c of user.connections || []) {
+    if (!c || !c.tokenEnc) continue;
+    r.tokens++;
+    const k = sealedWith(c.tokenEnc);
+    if (k === 'next') { r.next++; continue; }
+    if (!k) { r.unreadable++; continue; }
+    r.now++;
+    if (!move) continue;
+    r.rekeyed++;
+    if (!dry) c.tokenEnc = reseal(c.tokenEnc);
+  }
+  const have = [].concat(user.legacySig || []);
+  if (sig && !have.includes(sig)) { r.addSig = true; if (!dry) user.legacySig = have.length ? have.concat(sig) : sig; }
+  else r.hadSig = have.length > 0;
+  r.changed = r.rekeyed > 0 || r.addSig;
+  return r;
+}
+// /cron/rekey, run on the deployment where SESSION_SECRET is the old secret and SESSION_SECRET_NEXT the new one.
+// For every account, each stored Webflow token that the old secret opens is encrypted again with the new one, and
+// the account keeps the billing signature its checkouts carried until now (legacySig, as billing.sign made it with
+// the old secret), so webhooks of a subscription made before the change still find it once only the new secret is
+// left. Every account gets legacySig, also one with no billing data yet: a subscription whose first webhook never
+// arrived is matched too. Done work is not done again, so it can run any number of times.
+// dry: count, write nothing. A dry run also works without SESSION_SECRET_NEXT: it then counts what this deployment
+// can open, which checks a deployment that has the new secret before it takes over.
+async function rekey(opts) {
+  opts = opts || {};
+  const dry = !!opts.dry;
+  const keys = keyIds();
+  const move = !!(keys.SESSION_SECRET && keys.SESSION_SECRET_NEXT);
+  if (!dry && !move) return { error: 'SESSION_SECRET_NEXT must be set and differ from SESSION_SECRET. Nothing was changed.', keyIds: keys };
+  if (!dry && !(await lock('rekey', 90))) return { error: 'Another run is going on. Nothing was changed.', keyIds: keys };
+  const billing = require('./billing');
+  const started = Date.now();
+  const budget = opts.budgetMs || 40000;
+  const out = { dry, keyIds: keys, accounts: 0, withBilling: 0, tokens: { total: 0, SESSION_SECRET: 0, SESSION_SECRET_NEXT: 0, unreadable: 0 }, rekeyed: 0, legacySig: { had: 0, added: 0 }, written: 0, gone: 0, done: true };
+  try {
+    const ids = (await allUserIds()).slice().sort();
+    for (let i = 0; i < ids.length && out.done; i += 100) {
+      const batch = ids.slice(i, i + 100);
+      const seen = await kv.mgetJSON(batch.map((id) => 'user:' + id));
+      for (let j = 0; j < batch.length; j++) {
+        if (Date.now() - started > budget) { out.done = false; break; }
+        const id = batch[j];
+        let user = seen[j];
+        if (!user) continue;
+        const sig = move ? billing.legacySigOf(id) : '';
+        // the change is made on the record as it is at this moment, so a change made meanwhile is kept
+        if (!dry && rekeyAccount(user, move, sig, true).changed) {
+          user = await getUser(id);
+          if (!user) { out.gone++; continue; }
+        }
+        const r = rekeyAccount(user, move, sig, dry);
+        out.accounts++;
+        if (r.billing) out.withBilling++;
+        out.tokens.total += r.tokens;
+        out.tokens.SESSION_SECRET += r.now;
+        out.tokens.SESSION_SECRET_NEXT += r.next;
+        out.tokens.unreadable += r.unreadable;
+        out.rekeyed += r.rekeyed;
+        if (r.addSig) out.legacySig.added++; else if (r.hadSig) out.legacySig.had++;
+        if (dry || !r.changed) continue;
+        // SET XX: an account deleted meanwhile is not brought back
+        if (await kv.setJSONIfExists('user:' + id, user)) out.written++; else out.gone++;
+      }
+    }
+  } finally {
+    if (!dry) await unlock('rekey');
+  }
+  return out;
+}
+
 module.exports = {
   day, HISTORY_KEEP, RESULTS_KEEP,
-  getUser, saveUser, findUserByEmail, createLoginToken, peekLoginToken, consumeLoginToken, loginRateOk, rateOk, allUserIds, saveOauthState, takeOauthState, dueForTokenCheck, tokenCheckAgainSoon, tokenCheckCursor, setTokenCheckCursor, TOKEN_CHECK_EVERY, ACCOUNT_KEEP_DAYS, ACCOUNT_KEEP_MS, newUser, addConnection, tokenOf, tokenForSite,
+  getUser, saveUser, findUserByEmail, createLoginToken, peekLoginToken, consumeLoginToken, loginRateOk, rateOk, allUserIds, saveOauthState, takeOauthState, dueForTokenCheck, tokenCheckAgainSoon, tokenCheckCursor, setTokenCheckCursor, TOKEN_CHECK_EVERY, ACCOUNT_KEEP_DAYS, ACCOUNT_KEEP_MS, newUser, addConnection, tokenOf, tokenForSite, tokenLocked, rekey,
   primaryUrl, bareHost, domainsOf, localeOf, newSite, normalizeSite, refreshMeta, getSite, getSites, saveSite, updateSite, allSiteIds, deleteSite, enforceLimit, removeConnection, disconnectSites, keywordCount,
   monthOf, usageOf, addUsage, SEARCH_ENGINES, createRun, getRun, saveRun, activeRunIds, takeTasks, requeue, tasksLeft, saveResult, results, resultCount, endRun, pushHistory, history, expireRun, takeCalls, callsToday, addSerp, serpThisMonth, hourOf, nextHourAt, addSerpHour, takeSerpHour, serpThisHour, fillSerpHour,
   getAudit, saveAudit, getDraft, saveDraft, ensureReportToken, siteIdForReport, deleteReport, deleteUser, digestDone, lock, unlock

@@ -23,7 +23,7 @@ const alerts = require('./_lib/alerts');
 const analyze = require('./_lib/analyze');
 const insights = require('./_lib/insights');
 const { limitsFor, QUESTIONS, PLANS, accessCode } = require('./_lib/plans');
-const { seal, open, random, timingEqual, sha256 } = require('./_lib/crypto');
+const { seal, open, random, timingEqual, sha256, signingSecret, verifyingSecrets } = require('./_lib/crypto');
 const crypto = require('crypto');
 const net = require('net');
 
@@ -97,12 +97,13 @@ function singleParam(req, name) {
   return typeof v === 'string' ? v : '';
 }
 // Notices passed in redirect URLs are signed for their user, so nobody can put their own text on our pages.
-function noticeSig(userId, t) { return crypto.createHmac('sha256', process.env.SESSION_SECRET || 'aiseodeck').update('notice:' + userId + ':' + t).digest('hex').slice(0, 16); }
-function noticeQuery(user, text) { const t = String(text || '').slice(0, 400); return 'notice=' + encodeURIComponent(t) + '&ns=' + noticeSig(user.id, t); }
+// Signed with the newest secret; while the secret changes, a notice signed with either one is shown (crypto.js).
+function noticeSig(userId, t, secret) { return crypto.createHmac('sha256', secret).update('notice:' + userId + ':' + t).digest('hex').slice(0, 16); }
+function noticeQuery(user, text) { const t = String(text || '').slice(0, 400); return 'notice=' + encodeURIComponent(t) + '&ns=' + noticeSig(user.id, t, signingSecret('aiseodeck')); }
 function noticeFrom(q, user) {
   if (!q.notice || !q.ns || !user) return '';
   const t = String(q.notice);
-  return timingEqual(String(q.ns), noticeSig(user.id, t)) ? t : '';
+  return verifyingSecrets('aiseodeck').some((s) => timingEqual(String(q.ns), noticeSig(user.id, t, s))) ? t : '';
 }
 function sameOrigin(req) {
   const origin = req.headers.origin || req.headers.referer || '';
@@ -1612,6 +1613,12 @@ module.exports = async function handler(req, res) {
       if (path === '/cron/tick') return json(res, 200, await jobs.tick({ budgetMs: 45000 }));
       // the hourly look at the stored Webflow tokens (how an uninstall is noticed for a site nobody opens)
       if (path === '/cron/tokens') return json(res, 200, await jobs.checkConnections(Date.now(), 30000));
+      // the move to a new SESSION_SECRET (store.rekey); any ?dry other than dry=0 only counts and writes nothing
+      if (path === '/cron/rekey') {
+        const q = queryOf(req);
+        const r = await store.rekey({ dry: q.dry !== undefined && q.dry !== '0' });
+        return json(res, r.error ? 409 : 200, r);
+      }
       return json(res, 404, { error: 'unknown job' });
     }
     if (path === '/app' || path.startsWith('/app/')) {

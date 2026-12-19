@@ -24,7 +24,9 @@ function normStatus(sub) {
   return s; // active, past_due, unpaid, paused, incomplete, incomplete_expired
 }
 
-module.exports = function polarProvider({ PLANS, ACTIVE, sign, isTester, kv }) {
+// sign(userId) signs a checkout for an account; signed(userId, sig, user) checks such a signature (billing.js).
+module.exports = function polarProvider({ PLANS, ACTIVE, sign, signed, isTester, kv }) {
+  if (!signed) signed = (userId, sig) => sig === sign(userId);
   function cfg() {
     return {
       token: String(process.env.POLAR_ACCESS_TOKEN || '').trim(),
@@ -214,7 +216,7 @@ module.exports = function polarProvider({ PLANS, ACTIVE, sign, isTester, kv }) {
     if (!enabled() || !/^[A-Za-z0-9-]{8,64}$/.test(id)) return { ok: false, why: 'no checkout' };
     const co = await api('GET', '/v1/checkouts/' + encodeURIComponent(id));
     const meta = co.metadata || {};
-    if (String(meta.user_id || '') !== String(user.id) || meta.sig !== sign(String(user.id))) return { ok: false, why: 'another account' };
+    if (String(meta.user_id || '') !== String(user.id) || !signed(String(user.id), meta.sig, user)) return { ok: false, why: 'another account' };
     if (co.status !== 'succeeded' || !co.subscription_id) return { ok: false, pending: co.status === 'confirmed' || co.status === 'succeeded', why: co.status || 'unknown' };
     const sub = await api('GET', '/v1/subscriptions/' + encodeURIComponent(co.subscription_id));
     if (!planFromProduct(sub.product)) return { ok: false, why: 'not an AI SEO Deck product' };
@@ -239,12 +241,18 @@ module.exports = function polarProvider({ PLANS, ACTIVE, sign, isTester, kv }) {
     if (!planFromProduct(data.product)) return { status: 202, body: { ignored: 'not an AI SEO Deck product' } };
 
     let userId = null;
+    let user = null;
     const meta = data.metadata || {};
-    if (meta.user_id && meta.sig === sign(String(meta.user_id))) userId = String(meta.user_id);
+    if (meta.user_id && signed(String(meta.user_id), meta.sig)) userId = String(meta.user_id);
+    // signed before the secret changed: the account keeps that signature (legacySig)
+    if (!userId && meta.user_id && meta.sig) {
+      const named = await deps.getUser(String(meta.user_id));
+      if (named && signed(String(meta.user_id), meta.sig, named)) { userId = String(meta.user_id); user = named; }
+    }
     if (!userId) { const m = await kv.getJSON('polarsub:' + data.id); userId = m && m.userId; }
     if (!userId) return { status: 202, body: { ignored: 'no user' } };
 
-    const user = await deps.getUser(userId);
+    if (!user) user = await deps.getUser(userId);
     if (!user) return { status: 202, body: { ignored: 'user gone' } };
     if (isSandbox() && !isTester(user)) return { status: 202, body: { ignored: 'test mode' } };
     const why = refuse(user, data);

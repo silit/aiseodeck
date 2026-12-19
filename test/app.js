@@ -1826,6 +1826,213 @@ const getJ = (k) => { const v = db.get(k); return v ? JSON.parse(v) : null; };
     db.delete('user:other_app');
   }
 
+  console.log('a new SESSION_SECRET: stored tokens, sessions, notices and billing carry over');
+  {
+    const cryptoLib = require('../api/_lib/crypto');
+    const store = require('../api/_lib/store');
+    const billingLib = require('../api/_lib/billing');
+    const jobsLib = require('../api/_lib/jobs');
+    const kvLib = require('../api/_lib/kv');
+    const OLD = process.env.SESSION_SECRET, NEW = 'the-new-session-secret-for-the-move-0001', OTHER = 'a-secret-no-deployment-has-0000001';
+    const secrets = (now, next) => { process.env.SESSION_SECRET = now; if (next) process.env.SESSION_SECRET_NEXT = next; else delete process.env.SESSION_SECRET_NEXT; };
+    // the earlier crypto.js, billing.sign and notice signature, written out here: values in the earlier form and their reader
+    const keyOfSecret = (s) => crypto.createHash('sha256').update(s).digest();
+    const b64u = (b) => Buffer.from(b).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const unb64u = (s) => { s = String(s).replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Buffer.from(s, 'base64'); };
+    const sealAs = (obj, s) => { const iv = crypto.randomBytes(12); const c = crypto.createCipheriv('aes-256-gcm', keyOfSecret(s), iv); const d = Buffer.concat([c.update(JSON.stringify(obj), 'utf8'), c.final()]); return b64u(iv) + '.' + b64u(d) + '.' + b64u(c.getAuthTag()); };
+    const openAs = (t, s) => { try { const [iv, d, tag] = String(t).split('.'); const x = crypto.createDecipheriv('aes-256-gcm', keyOfSecret(s), unb64u(iv)); x.setAuthTag(unb64u(tag)); return JSON.parse(Buffer.concat([x.update(unb64u(d)), x.final()]).toString('utf8')); } catch (e) { return null; } };
+    const sigAs = (s, id) => crypto.createHmac('sha256', s).update('billing:' + id).digest('hex').slice(0, 24);
+    const nsAs = (s, id, t) => crypto.createHmac('sha256', s).update('notice:' + id + ':' + t).digest('hex').slice(0, 16);
+    const idAs = (s) => crypto.createHash('sha256').update('key id:').update(keyOfSecret(s)).digest('hex').slice(0, 8);
+    const FORM = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+    const NEW_ID = idAs(NEW);
+    const underNew = (v) => typeof v === 'string' && v.startsWith('k' + NEW_ID + ':') && !!openAs(v.slice(10), NEW);
+
+    // before the move: SESSION_SECRET only
+    secrets(OLD, '');
+    const legacy = sealAs({ t: 'tok_legacy' }, OLD);
+    const plain = cryptoLib.seal({ t: 'tok_plain' });
+    assert(cryptoLib.open(legacy).t === 'tok_legacy' && cryptoLib.sealedWith(legacy) === 'current', 'a token encrypted by the earlier version opens with SESSION_SECRET, as before');
+    assert(FORM.test(plain) && openAs(plain, OLD).t === 'tok_plain', 'without SESSION_SECRET_NEXT a new value has the earlier form and key, so the earlier version reads it too');
+    assert(billingLib.sign('rk_a') === sigAs(OLD, 'rk_a') && billingLib.signed('rk_a', sigAs(OLD, 'rk_a')) && !billingLib.signed('rk_a', sigAs(NEW, 'rk_a')) && cryptoLib.keyIds().SESSION_SECRET_NEXT === null,
+      'without SESSION_SECRET_NEXT checkouts are signed as before and only that signature is accepted');
+    secrets(OLD, OLD);
+    assert(FORM.test(cryptoLib.seal({ t: 'x' })) && billingLib.sign('rk_a') === sigAs(OLD, 'rk_a') && cryptoLib.keyIds().SESSION_SECRET_NEXT === null, 'SESSION_SECRET_NEXT with the same value as SESSION_SECRET counts as not set');
+
+    // while the secret changes: the old deployment has both secrets
+    secrets(OLD, NEW);
+    const during = cryptoLib.seal({ t: 'tok_during' });
+    const ids = cryptoLib.keyIds();
+    assert(ids.SESSION_SECRET === idAs(OLD) && ids.SESSION_SECRET_NEXT === NEW_ID && ids.SESSION_SECRET !== NEW_ID && underNew(during) && !openAs(during.slice(10), OLD),
+      'with SESSION_SECRET_NEXT a new value is encrypted with the new secret and starts with "k" and the key id, a hash of the key');
+    assert(cryptoLib.open(legacy).t === 'tok_legacy' && cryptoLib.open(during).t === 'tok_during' && cryptoLib.sealedWith(legacy) === 'current' && cryptoLib.sealedWith(during) === 'next', 'values encrypted with either secret open');
+    assert(cryptoLib.open('k' + ids.SESSION_SECRET + ':' + during.slice(10)) === null && cryptoLib.open('k00000000:' + during.slice(10)) === null && cryptoLib.open(sealAs({ t: 'x' }, OTHER)) === null,
+      'a value opens only with the key its id names, and a value of a key this deployment does not have does not open');
+    assert(billingLib.sign('rk_a') === sigAs(NEW, 'rk_a') && billingLib.signed('rk_a', sigAs(OLD, 'rk_a')) && billingLib.signed('rk_a', sigAs(NEW, 'rk_a')) && !billingLib.signed('rk_a', sigAs(OTHER, 'rk_a')) && !billingLib.signed('rk_b', sigAs(NEW, 'rk_a')),
+      'new checkouts are signed with the new secret; a signature made with either secret is accepted, others are not');
+
+    // after the move: the new deployment has only the new secret
+    secrets(NEW, '');
+    const after = cryptoLib.seal({ t: 'tok_after' });
+    assert(cryptoLib.keyIds().SESSION_SECRET === NEW_ID && cryptoLib.open(during).t === 'tok_during' && cryptoLib.open(legacy) === null, 'after the move a value encrypted with SESSION_SECRET_NEXT opens with the new SESSION_SECRET; one left with the old secret does not');
+    assert(FORM.test(after) && openAs(after, NEW).t === 'tok_after', 'the new deployment writes new values with the new secret');
+    secrets(OLD, NEW);
+    assert(cryptoLib.open(after).t === 'tok_after', 'and the old deployment, while it has SESSION_SECRET_NEXT, reads what the new one wrote');
+
+    // the job that moves what is stored: /cron/rekey, over accounts of its own
+    const keepUsers = db.get('users:all'), keepSites = db.get('sites:all'), keepCheckout = polarState.checkout;
+    db.set('users:all', new Set());
+    db.set('sites:all', new Set());
+    secrets(OLD, '');
+    const mk = async (id, extra, tokens) => { const u = Object.assign(store.newUser({ id, email: id + '@example.org', firstName: 'R' }), extra || {}); for (const t of tokens || []) store.addConnection(u, t, 'Conn', []); await store.saveUser(u); return u; };
+    await mk('rk_a', null, ['tok_abc', 'tok_abc']);
+    await mk('rk_b', { plan: 'solo', billing: { provider: 'polar', subscriptionId: 'sub_rk_b', status: 'active' } }, ['tok_abc']);
+    await mk('rk_c');
+    const lostEnc = sealAs({ t: 'tok_abc' }, OTHER);
+    await mk('rk_d', { connections: [{ id: 'conn_lost', tokenEnc: lostEnc, label: 'Lost', authorizedAt: 1, siteIds: [] }] });
+    db.get('users:all').add('rk_gone'); // listed, but its record is gone
+    const four = ['rk_a', 'rk_b', 'rk_c', 'rk_d'];
+    const snap = () => JSON.stringify(four.map((id) => db.get('user:' + id)));
+    const rekey = async (q) => { const x = await request(port, 'GET', '/cron/rekey' + (q || ''), { headers: { authorization: 'Bearer cronkey' } }); return { status: x.status, j: JSON.parse(x.body) }; };
+    const before = snap();
+    let rk = await request(port, 'GET', '/cron/rekey?dry=1');
+    assert(rk.status === 401 && snap() === before, 'the job needs the cron secret, like the other jobs');
+    rk = await rekey();
+    assert(rk.status === 409 && /SESSION_SECRET_NEXT/.test(rk.j.error) && snap() === before, 'without SESSION_SECRET_NEXT the job refuses and changes nothing');
+    secrets(OLD, OLD);
+    rk = await rekey();
+    assert(rk.status === 409 && snap() === before, 'with SESSION_SECRET_NEXT the same as SESSION_SECRET it refuses too');
+    secrets(OLD, '');
+    rk = await rekey('?dry=1');
+    assert(rk.status === 200 && rk.j.dry && rk.j.accounts === 4 && rk.j.tokens.total === 4 && rk.j.tokens.SESSION_SECRET === 3 && rk.j.tokens.unreadable === 1 && rk.j.rekeyed === 0 && rk.j.legacySig.added === 0 && rk.j.written === 0 && snap() === before,
+      'a dry run without SESSION_SECRET_NEXT counts what this deployment can open and writes nothing');
+    secrets(OLD, NEW);
+    rk = await rekey('?dry=1');
+    assert(rk.status === 200 && rk.j.dry && rk.j.keyIds.SESSION_SECRET === ids.SESSION_SECRET && rk.j.keyIds.SESSION_SECRET_NEXT === NEW_ID && rk.j.accounts === 4 && rk.j.withBilling === 1 && rk.j.tokens.SESSION_SECRET === 3 && rk.j.tokens.SESSION_SECRET_NEXT === 0 && rk.j.tokens.unreadable === 1 && rk.j.rekeyed === 3 && rk.j.legacySig.added === 4 && rk.j.written === 0 && rk.j.done && snap() === before,
+      'a dry run says what a run would do (3 tokens, 4 accounts) and writes nothing');
+    assert(!JSON.stringify(rk.j).includes(OLD) && !JSON.stringify(rk.j).includes(NEW) && (await rekey('?dry=true')).j.written === 0 && snap() === before, 'the report names key ids, never a secret, and any dry value other than 0 is a dry run');
+    db.set('lock:rekey', JSON.stringify({ at: Date.now() }));
+    rk = await rekey();
+    db.delete('lock:rekey');
+    assert(rk.status === 409 && /Another run/.test(rk.j.error) && snap() === before, 'two runs never work at the same time');
+    assert((await store.rekey({ dry: true, budgetMs: -1 })).done === false, 'a run that is out of time says it is not done, to be run again');
+    rk = await rekey();
+    const ua = getJ('user:rk_a'), ub = getJ('user:rk_b'), ud = getJ('user:rk_d');
+    assert(rk.status === 200 && !rk.j.dry && rk.j.rekeyed === 3 && rk.j.written === 4 && rk.j.legacySig.added === 4 && rk.j.tokens.unreadable === 1 && rk.j.gone === 0 && rk.j.done, 'the run encrypts the three tokens again and writes the four accounts');
+    assert(ua.connections.concat(ub.connections).every((c) => underNew(c.tokenEnc) && openAs(c.tokenEnc.slice(10), NEW).t === 'tok_abc') && store.tokenOf(ua.connections[0]) === 'tok_abc', 'every token is now encrypted with the new secret, and the app still reads it');
+    assert(four.every((id) => getJ('user:' + id).legacySig === sigAs(OLD, id)), 'every account keeps legacySig: the billing signature exactly as sign() made it with the old secret');
+    assert(ud.connections[0].tokenEnc === lostEnc && !db.has('user:rk_gone') && ub.billing.subscriptionId === 'sub_rk_b' && ub.plan === 'solo', 'a token no key here opens is left as it is, a listed account without a record is not made, and nothing else changes');
+    const once = snap();
+    rk = await rekey();
+    assert(rk.status === 200 && rk.j.rekeyed === 0 && rk.j.written === 0 && rk.j.legacySig.added === 0 && rk.j.legacySig.had === 4 && rk.j.tokens.SESSION_SECRET_NEXT === 3 && snap() === once, 'a second run changes nothing: the job can run any number of times');
+    // one account changed and one deleted while the job runs
+    secrets(OLD, '');
+    await mk('rk_e', null, ['tok_abc']);
+    await mk('rk_f', null, ['tok_abc']);
+    secrets(OLD, NEW);
+    const realMget = kvLib.mgetJSON;
+    kvLib.mgetJSON = async (keys) => {
+      const got = await realMget(keys);
+      kvLib.mgetJSON = realMget;
+      db.delete('user:rk_e');
+      const f = getJ('user:rk_f'); f.settings.brand = 'Changed meanwhile'; db.set('user:rk_f', JSON.stringify(f));
+      return got;
+    };
+    rk = await rekey();
+    kvLib.mgetJSON = realMget;
+    const uf = getJ('user:rk_f');
+    assert(rk.j.gone === 1 && rk.j.written === 1 && !db.has('user:rk_e') && uf.settings.brand === 'Changed meanwhile' && underNew(uf.connections[0].tokenEnc) && uf.legacySig === sigAs(OLD, 'rk_f'),
+      'the job writes onto the record as it is at that moment: a change made meanwhile is kept, an account deleted meanwhile stays deleted');
+    rk = await rekey('?dry=1');
+    assert(rk.j.tokens.SESSION_SECRET === 0 && rk.j.rekeyed === 0 && rk.j.legacySig.added === 0, 'then a dry run finds nothing left to move');
+
+    // sessions and notices
+    const signIn = async (id) => { const t = await store.createLoginToken(id); return cookiesFrom(await request(port, 'POST', '/l/' + t, { headers: { origin: 'https://app.test' } })); };
+    const opened = (c) => request(port, 'GET', '/app', { headers: { cookie: c } });
+    const shown = async (c, s, text) => (await request(port, 'GET', '/app?notice=' + encodeURIComponent(text) + '&ns=' + nsAs(s, 'rk_a', text), { headers: { cookie: c } })).body.includes(text);
+    secrets(OLD, '');
+    const sessBefore = await signIn('rk_a');
+    secrets(OLD, NEW);
+    const sessDuring = await signIn('rk_a');
+    assert(FORM.test(decodeURIComponent(sessBefore.split('=')[1])) && underNew(decodeURIComponent(sessDuring.split('=')[1])), 'a sign in while the secret changes gets a session encrypted with the new secret');
+    assert((await opened(sessBefore)).status === 200 && (await opened(sessDuring)).status === 200, 'while the secret changes, sessions made with either secret work');
+    rk = await request(port, 'GET', '/app/start?plan=agency&interval=monthly', { headers: { cookie: sessDuring } });
+    const back = new URL(rk.headers.location || '/', 'https://app.test');
+    assert(rk.status === 302 && back.searchParams.get('notice') && back.searchParams.get('ns') === nsAs(NEW, 'rk_a', back.searchParams.get('notice')), 'notices are signed with the new secret while it changes');
+    assert((await shown(sessDuring, OLD, 'Signed with the old secret')) && (await shown(sessDuring, NEW, 'Signed with the new secret')) && !(await shown(sessDuring, OTHER, 'Signed with another secret')), 'while the secret changes, a notice signed with either secret is shown, and no other');
+    secrets(NEW, '');
+    const outAfter = await opened(sessBefore);
+    assert(outAfter.status === 302 && outAfter.headers.location === '/login', 'after the move a session made with the old secret opens nothing: that user signs in again');
+    assert((await opened(sessDuring)).status === 200 && (await shown(sessDuring, NEW, 'Still shown')) && !(await shown(sessDuring, OLD, 'Old one gone')), 'a session made while the secret changed still works after the move, and notices follow the new secret');
+
+    // billing: a subscription made before the move, one made while the secret changes, and the checkout return page
+    const whKey = Buffer.from(process.env.POLAR_WEBHOOK_SECRET.slice(6), 'base64');
+    let whN = 0;
+    const deps = { getUser: store.getUser, saveUser: store.saveUser, enforce: (u) => store.enforceLimit(u) };
+    const webhook = (data) => { const raw = JSON.stringify({ type: 'subscription.updated', data }); const id = 'msg_rk_' + (++whN), ts = Math.floor(Date.now() / 1000); return billingLib.handleWebhook(raw, { 'webhook-id': id, 'webhook-timestamp': String(ts), 'webhook-signature': 'v1,' + crypto.createHmac('sha256', whKey).update(`${id}.${ts}.${raw}`).digest('base64') }, deps); };
+    const subOf = (subId, uid, sig) => ({ id: subId, status: 'active', cancel_at_period_end: false, current_period_end: new Date(Date.now() + 30 * 86400000).toISOString(), modified_at: new Date(Date.now() + (++whN) * 1000).toISOString(), customer_id: 'cus_' + uid, product: { id: 'p_solo_m', name: 'AI SEO Deck Solo', recurring_interval: 'month', metadata: { app: 'aiseodeck', plan: 'solo' } }, metadata: { user_id: uid, sig, app: 'aiseodeck' } });
+    secrets(OLD, '');
+    await mk('rk_w1');
+    await mk('rk_w2');
+    let wh = await webhook(subOf('sub_w1', 'rk_w1', sigAs(OLD, 'rk_w1')));
+    assert(wh.status === 200 && getJ('user:rk_w1').plan === 'solo', 'before the move: a webhook signed as always switches the plan on');
+    secrets(OLD, NEW);
+    wh = await webhook(subOf('sub_w1', 'rk_w1', sigAs(OLD, 'rk_w1')));
+    const coAt = polarState.checkouts.length;
+    const coRes = await post('/app/billing/checkout', await signIn('rk_w2'), 'plan=solo&interval=monthly');
+    const co = polarState.checkouts[coAt];
+    assert(wh.status === 200 && coRes.status === 302 && co && co.metadata.user_id === 'rk_w2' && co.metadata.sig === sigAs(NEW, 'rk_w2'), 'while the secret changes: the webhooks of the subscription made before still work, and a new checkout is signed with the new secret');
+    wh = await webhook(subOf('sub_w2', 'rk_w2', co.metadata.sig));
+    const forged = await webhook(subOf('sub_w9', 'rk_w1', sigAs(OTHER, 'rk_w1')));
+    assert(wh.status === 200 && getJ('user:rk_w2').plan === 'solo' && forged.status === 202 && forged.body.ignored === 'no user', 'the webhook of the new subscription switches its plan on; a signature of another secret is ignored');
+    rk = await rekey();
+    assert(rk.j.legacySig.added === 2 && rk.j.rekeyed === 0 && getJ('user:rk_w1').legacySig === sigAs(OLD, 'rk_w1'), 'the job keeps the old signature on the accounts that came since its last run');
+    // after the move, with nothing else that ties the subscriptions to their accounts
+    secrets(NEW, '');
+    db.delete('polarsub:sub_w1');
+    db.delete('polarsub:sub_w2');
+    wh = await webhook(subOf('sub_w1', 'rk_w1', sigAs(OLD, 'rk_w1')));
+    const wh2 = await webhook(subOf('sub_w2', 'rk_w2', sigAs(NEW, 'rk_w2')));
+    assert(wh.status === 200 && wh.body.ok && wh2.status === 200 && wh2.body.ok, 'after the move: the webhooks of the old subscription (through legacySig) and of the one made during the move find their accounts');
+    await mk('rk_w3'); // an account the job never saw
+    const noSig = await webhook(subOf('sub_w3', 'rk_w3', sigAs(OLD, 'rk_w3')));
+    const forged2 = await webhook(subOf('sub_w8', 'rk_w1', sigAs(OTHER, 'rk_w1')));
+    assert(noSig.status === 202 && noSig.body.ignored === 'no user' && forged2.status === 202 && forged2.body.ignored === 'no user', 'an old signature on an account without legacySig, or a signature of another secret, finds no account');
+    polarState.checkout = { id: '7c2d8e41-5a6b-4c3d-9e8f-1a2b3c4d5e6f', status: 'succeeded', subscription_id: 'sub_w1', metadata: { user_id: 'rk_w1', sig: sigAs(OLD, 'rk_w1'), app: 'aiseodeck' } };
+    polarState.subs.sub_w1 = subOf('sub_w1', 'rk_w1', sigAs(OLD, 'rk_w1'));
+    const back1 = await billingLib.syncCheckout(getJ('user:rk_w1'), polarState.checkout.id, { saveUser: store.saveUser });
+    polarState.checkout.metadata = { user_id: 'rk_w1', sig: sigAs(OTHER, 'rk_w1') };
+    const back2 = await billingLib.syncCheckout(getJ('user:rk_w1'), polarState.checkout.id, { saveUser: store.saveUser });
+    assert(back1.ok && back1.why !== 'another account' && !back2.ok && back2.why === 'another account', 'after the move the checkout return page accepts the old signature through legacySig, and no other');
+
+    // after the move, a token no key opens is never taken for an uninstall
+    secrets(OLD, '');
+    const g = await mk('rk_g', null, ['tok_abc']); // made after the job ran: still under the old secret
+    const siteRK = store.newSite({ id: 'siteRK', displayName: 'RK', shortName: 'rk' }, 'rk_g', g.connections[0].id);
+    Object.assign(siteRK, { tracked: true, keywords: [{ id: 'k1', text: 'rk test', questions: ['Which rk test?'] }] });
+    Object.assign(siteRK.project, { ready: true, brand: 'RK' });
+    siteRK.sched.nextRunAt = Date.now() - 1000;
+    await store.saveSite(siteRK);
+    g.siteIds = ['siteRK'];
+    await store.saveUser(g);
+    secrets(NEW, '');
+    for (const k of [...db.keys()]) if (k === 'lock:conncheck' || k === 'conncursor' || k.startsWith('connchk:')) { db.delete(k); ttl.delete(k); }
+    const pass = await jobsLib.checkConnections(Date.now(), 20000);
+    const startedRuns = await jobsLib.scheduleDue(Date.now(), 20);
+    const viaRefresh = await jobsLib.accessRemoved(getJ('user:rk_g'), g.connections[0].id);
+    assert(pass.locked === 2 && !pass.removed && pass.asked === 4 && getJ('user:rk_g').connections.length === 1 && getJ('user:rk_d').connections.length === 1 && db.has('site:siteRK') && startedRuns === 1 && viaRefresh === null,
+      'after the move a stored token that no key opens is kept with its site (the hourly look, the scheduler and a refused refresh remove nothing), while the moved tokens are still asked about at Webflow');
+
+    // leave the database and the settings as the earlier tests left them
+    const runRK = ((getJ('site:siteRK') || {}).sched || {}).runId;
+    if (runRK) { await store.endRun(runRK); db.delete('run:' + runRK); }
+    secrets(OLD, '');
+    for (const k of [...db.keys()]) if (/^(user:rk_|email:rk_|polarsub:sub_w|site:siteRK$|connchk:|lock:conncheck$|conncursor$)/.test(k)) { db.delete(k); ttl.delete(k); }
+    for (const [k, v] of [['users:all', keepUsers], ['sites:all', keepSites]]) { if (v) db.set(k, v); else db.delete(k); }
+    polarState.checkout = keepCheckout;
+    delete polarState.subs.sub_w1;
+  }
+
   console.log('where the requests of the whole run went');
   {
     const expected = { ['127.0.0.1:' + redisPort]: 'the database', ['127.0.0.1:' + aiPort]: 'AI engines and keyword data', ['127.0.0.1:' + resendPort]: 'mail', ['127.0.0.1:' + wfPort]: 'the Webflow API', ['127.0.0.1:' + polarPort]: 'billing' };

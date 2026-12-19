@@ -115,7 +115,8 @@ async function accessRemoved(user, connId, known) {
   const conn = (user.connections || []).find((c) => c.id === connId);
   if (!conn) return null;
   const token = store.tokenOf(conn);
-  const st = known || (token ? await wf.tokenStatus(token) : 'revoked');
+  // a stored token that no key here opens (store.tokenLocked) was not refused by Webflow: nothing is removed
+  const st = known || (token ? await wf.tokenStatus(token) : store.tokenLocked(conn) ? 'locked' : 'revoked');
   if (st !== 'revoked') return null;
   const removed = await store.removeConnection(user, connId);
   if (removed) { user.notice = removedNotice(removed) + (user.noAccessAt && !paidOrComplimentary(user) ? KEPT_NOTICE : ''); await store.saveUser(user); }
@@ -161,6 +162,8 @@ async function checkConnections(now, budgetMs) {
       if (Date.now() - started > budget) { whole = false; break; }
       if (!(await store.dueForTokenCheck(c.id))) continue;
       const token = store.tokenOf(c);
+      // a stored token that no key here opens (store.tokenLocked): Webflow is not asked and nothing is removed
+      if (!token && store.tokenLocked(c)) { out.locked = (out.locked || 0) + 1; continue; }
       const st = token ? await wf.tokenStatus(token) : 'revoked';
       out.asked++;
       if (st === 'unknown') { unsure++; await store.tokenCheckAgainSoon(c.id); continue; }
@@ -199,7 +202,9 @@ async function scheduleDue(now, max) {
     // When Webflow does not say (no answer, an error), the check runs all the same, since it asks the AI engines
     // only, and Webflow is not asked again in this pass.
     const token = store.tokenForSite(user, site);
-    const st = !token ? 'revoked' : silent ? 'unknown' : await wf.tokenStatus(token);
+    // a stored token that no key here opens (store.tokenLocked) is not a refusal: the check runs, nothing is removed
+    const locked = !token && store.tokenLocked((user.connections || []).find((c) => c.id === site.connectionId));
+    const st = locked ? 'locked' : !token ? 'revoked' : silent ? 'unknown' : await wf.tokenStatus(token);
     if (st === 'unknown') silent = true;
     if (st === 'revoked') { await accessRemoved(user, site.connectionId, 'revoked'); continue; }
     const r = await startRun(site, user, site.sched.firstRunDone ? 'scheduled' : 'first');

@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const kv = require('./kv');
 const { PLANS, trialDays } = require('./plans');
+const { signingSecret, verifyingSecrets, timingEqual } = require('./crypto');
 
 const ACTIVE = ['active', 'on_trial', 'past_due'];
 
@@ -12,11 +13,24 @@ function isTester(user) {
   if (!list.length || !user) return false;
   return list.includes(String(user.email || '').trim().toLowerCase());
 }
-function sign(userId) {
-  return crypto.createHmac('sha256', process.env.SESSION_SECRET || 'aiseodeck').update('billing:' + userId).digest('hex').slice(0, 24);
+// The signature that ties a checkout, and the subscription Polar makes from it, to an account. It is made with the
+// newest secret (SESSION_SECRET_NEXT while the secret changes, see crypto.js).
+const sigWith = (secret, userId) => crypto.createHmac('sha256', secret).update('billing:' + userId).digest('hex').slice(0, 24);
+function sign(userId) { return sigWith(signingSecret('aiseodeck'), userId); }
+// What sign() gives with SESSION_SECRET alone: the signature of checkouts made before SESSION_SECRET_NEXT was set.
+// store.rekey keeps it on the account as legacySig.
+function legacySigOf(userId) { return sigWith(process.env.SESSION_SECRET || 'aiseodeck', userId); }
+const legacySigs = (user) => [].concat((user && user.legacySig) || []).filter((x) => typeof x === 'string' && x);
+// True when sig is this account's signature: made with SESSION_SECRET or SESSION_SECRET_NEXT, or, when the account's
+// record is given, one of its legacySig values (subscriptions made before the secret changed).
+function signed(userId, sig, user) {
+  if (typeof sig !== 'string' || !sig) return false;
+  const good = verifyingSecrets('aiseodeck').map((s) => sigWith(s, userId));
+  if (user && String(user.id) === String(userId)) good.push(...legacySigs(user));
+  return good.some((x) => timingEqual(x, sig));
 }
 
-const polar = require('./polar')({ PLANS, ACTIVE, sign, isTester, kv });
+const polar = require('./polar')({ PLANS, ACTIVE, sign, signed, isTester, kv });
 
 async function canCheckout(user) {
   // Nothing to sell until at least one AI engine can answer: a trial would start and then charge for no checks
@@ -38,7 +52,7 @@ function trialEligible(user) {
 async function cancelSubscription(user) { return hasLiveSubscription(user) ? polar.cancelSubscription(user) : true; }
 
 module.exports = {
-  PLANS, ACTIVE, isTester, sign, canCheckout, hasLiveSubscription, trialEligible, trialDays, cancelSubscription,
+  PLANS, ACTIVE, isTester, sign, signed, legacySigOf, canCheckout, hasLiveSubscription, trialEligible, trialDays, cancelSubscription,
   mode: () => polar.mode(),
   offers: () => polar.offers(),
   // opts: { next: 'setup' | 'settings', kw }. The trial is added when the account can still have one.
