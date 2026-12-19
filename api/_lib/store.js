@@ -18,6 +18,7 @@
 //   report:{token}        siteId for public report links
 //   calls:{day}           engine calls made that day (cost guard)
 const kv = require('./kv');
+const log = require('./log');
 const { seal, open, sealedWith, reseal, keyIds, random, sha256, timingEqual } = require('./crypto');
 const { limitsFor, QUESTIONS } = require('./plans');
 
@@ -468,49 +469,120 @@ async function rekey(opts) {
   const move = !!(keys.SESSION_SECRET && keys.SESSION_SECRET_NEXT);
   if (!dry && !move) return { error: 'SESSION_SECRET_NEXT must be set and differ from SESSION_SECRET. Nothing was changed.', keyIds: keys };
   if (!dry && !(await lock('rekey', 90))) return { error: 'Another run is going on. Nothing was changed.', keyIds: keys };
-  const billing = require('./billing');
-  const started = Date.now();
-  const budget = opts.budgetMs || 40000;
-  const out = { dry, keyIds: keys, accounts: 0, withBilling: 0, tokens: { total: 0, SESSION_SECRET: 0, SESSION_SECRET_NEXT: 0, unreadable: 0 }, rekeyed: 0, legacySig: { had: 0, added: 0 }, written: 0, gone: 0, done: true };
   try {
-    const ids = (await allUserIds()).slice().sort();
-    for (let i = 0; i < ids.length && out.done; i += 100) {
-      const batch = ids.slice(i, i + 100);
-      const seen = await kv.mgetJSON(batch.map((id) => 'user:' + id));
-      for (let j = 0; j < batch.length; j++) {
-        if (Date.now() - started > budget) { out.done = false; break; }
-        const id = batch[j];
-        let user = seen[j];
-        if (!user) continue;
-        const sig = move ? billing.legacySigOf(id) : '';
-        // the change is made on the record as it is at this moment, so a change made meanwhile is kept
-        if (!dry && rekeyAccount(user, move, sig, true).changed) {
-          user = await getUser(id);
-          if (!user) { out.gone++; continue; }
-        }
-        const r = rekeyAccount(user, move, sig, dry);
-        out.accounts++;
-        if (r.billing) out.withBilling++;
-        out.tokens.total += r.tokens;
-        out.tokens.SESSION_SECRET += r.now;
-        out.tokens.SESSION_SECRET_NEXT += r.next;
-        out.tokens.unreadable += r.unreadable;
-        out.rekeyed += r.rekeyed;
-        if (r.addSig) out.legacySig.added++; else if (r.hadSig) out.legacySig.had++;
-        if (dry || !r.changed) continue;
-        // SET XX: an account deleted meanwhile is not brought back
-        if (await kv.setJSONIfExists('user:' + id, user)) out.written++; else out.gone++;
-      }
-    }
+    return (await rekeyWalk(keys, { dry, budgetMs: opts.budgetMs })).out;
   } finally {
     if (!dry) await unlock('rekey');
+  }
+}
+// The accounts in id order, after opts.after when given, until the end or until opts.budgetMs is used. At least one
+// account is handled, so every call moves on. Returns the counts that rekey reports, and last: the last account id
+// handled.
+async function rekeyWalk(keys, opts) {
+  const billing = require('./billing');
+  const move = !!(keys.SESSION_SECRET && keys.SESSION_SECRET_NEXT);
+  const dry = !!opts.dry;
+  const started = Date.now();
+  const budget = opts.budgetMs != null ? opts.budgetMs : 40000;
+  const out = { dry, keyIds: keys, accounts: 0, withBilling: 0, tokens: { total: 0, SESSION_SECRET: 0, SESSION_SECRET_NEXT: 0, unreadable: 0 }, rekeyed: 0, legacySig: { had: 0, added: 0 }, written: 0, gone: 0, done: true };
+  let last = opts.after || '';
+  let handled = false;
+  const ids = (await allUserIds()).slice().sort().filter((id) => !opts.after || id > opts.after);
+  for (let i = 0; i < ids.length && out.done; i += 100) {
+    const batch = ids.slice(i, i + 100);
+    const seen = await kv.mgetJSON(batch.map((id) => 'user:' + id));
+    for (let j = 0; j < batch.length; j++) {
+      if (handled && Date.now() - started > budget) { out.done = false; break; }
+      const id = batch[j];
+      handled = true;
+      last = id;
+      let user = seen[j];
+      if (!user) continue;
+      const sig = move ? billing.legacySigOf(id) : '';
+      // the change is made on the record as it is at this moment, so a change made meanwhile is kept
+      if (!dry && rekeyAccount(user, move, sig, true).changed) {
+        user = await getUser(id);
+        if (!user) { out.gone++; continue; }
+      }
+      const r = rekeyAccount(user, move, sig, dry);
+      out.accounts++;
+      if (r.billing) out.withBilling++;
+      out.tokens.total += r.tokens;
+      out.tokens.SESSION_SECRET += r.now;
+      out.tokens.SESSION_SECRET_NEXT += r.next;
+      out.tokens.unreadable += r.unreadable;
+      out.rekeyed += r.rekeyed;
+      if (r.addSig) out.legacySig.added++; else if (r.hadSig) out.legacySig.had++;
+      if (dry || !r.changed) continue;
+      // SET XX: an account deleted meanwhile is not brought back
+      if (await kv.setJSONIfExists('user:' + id, user)) out.written++; else out.gone++;
+    }
+  }
+  return { out, last };
+}
+
+// The regular cron's part (the tick), with budgetMs for both parts together. While SESSION_SECRET_NEXT is set, one
+// slice of rekey runs from where the last one stopped (rekey:pass). A pass that reaches the end after changing
+// something starts a new one; a whole pass that finds nothing left to move sets rekey:done for the new key id, and
+// the slices stop. Once an hour each deployment also logs what it can read. The log lines hold counts and key ids
+// only, never a secret or a value made from one.
+const REKEY_KEEP_S = 30 * 86400;
+async function rekeySlice(keys, budgetMs) {
+  const kid = keys.SESSION_SECRET_NEXT;
+  const finished = await kv.getJSON('rekey:done');
+  if (finished && finished.kid === kid) return null;
+  if (!(await lock('rekey', 90))) return null; // a run by hand, or another slice, is on it
+  try {
+    const was = await kv.getJSON('rekey:pass');
+    const pass = was && was.kid === kid ? was : { kid, after: '', changed: 0 };
+    const { out, last } = await rekeyWalk(keys, { after: pass.after, budgetMs });
+    const changed = (pass.changed || 0) + out.rekeyed + out.legacySig.added;
+    const slice = { accounts: out.accounts, rekeyed: out.rekeyed, legacySig: { added: out.legacySig.added }, unreadable: out.tokens.unreadable, written: out.written, gone: out.gone, passComplete: out.done, done: false };
+    if (!out.done) await kv.setJSON('rekey:pass', { kid, after: last, changed, at: Date.now() }, REKEY_KEEP_S);
+    else if (changed) await kv.setJSON('rekey:pass', { kid, after: '', changed: 0, at: Date.now() }, REKEY_KEEP_S);
+    else { await kv.setJSON('rekey:done', { kid, at: Date.now() }, REKEY_KEEP_S); await kv.del('rekey:pass'); slice.done = true; }
+    log.info('[rekey] slice ' + JSON.stringify(slice));
+    return slice;
+  } finally {
+    await unlock('rekey');
+  }
+}
+// The key ids name the deployment, so the old one and the new one each log once an hour from the same database.
+async function rekeyStatus(keys, budgetMs) {
+  if (!(await kv.setNX('rekey:status:' + keys.SESSION_SECRET + ':' + (keys.SESSION_SECRET_NEXT || 'none'), { at: Date.now() }, 3600))) return null;
+  const next = !!keys.SESSION_SECRET_NEXT;
+  const { out } = await rekeyWalk(keys, { dry: true, budgetMs });
+  const byKeyId = { [keys.SESSION_SECRET]: out.tokens.SESSION_SECRET };
+  if (next) byKeyId[keys.SESSION_SECRET_NEXT] = out.tokens.SESSION_SECRET_NEXT;
+  const left = next ? out.rekeyed + out.legacySig.added : 0;
+  let done = false;
+  if (next) {
+    const finished = await kv.getJSON('rekey:done');
+    done = !!(finished && finished.kid === keys.SESSION_SECRET_NEXT);
+    // something to move came back after the slices stopped (a write that raced one of them): they start again
+    if (done && left) { await kv.del('rekey:done'); done = false; }
+  }
+  const status = { next, keyIds: keys, accounts: out.accounts, withBilling: out.withBilling, tokens: { total: out.tokens.total, byKeyId, unreadable: out.tokens.unreadable }, legacySig: { had: out.legacySig.had, accounts: out.accounts }, left, done, complete: out.done };
+  log.info('[rekey] status ' + JSON.stringify(status));
+  return status;
+}
+async function rekeyCron(budgetMs) {
+  const out = { slice: null, status: null };
+  const keys = keyIds();
+  if (!keys.SESSION_SECRET) return out;
+  const part = Math.floor((budgetMs || 6000) / 2);
+  try {
+    if (keys.SESSION_SECRET_NEXT) out.slice = await rekeySlice(keys, part);
+    out.status = await rekeyStatus(keys, part);
+  } catch (e) {
+    log.error('[rekey] cron', e.message);
   }
   return out;
 }
 
 module.exports = {
   day, HISTORY_KEEP, RESULTS_KEEP,
-  getUser, saveUser, findUserByEmail, createLoginToken, peekLoginToken, consumeLoginToken, loginRateOk, rateOk, allUserIds, saveOauthState, takeOauthState, dueForTokenCheck, tokenCheckAgainSoon, tokenCheckCursor, setTokenCheckCursor, TOKEN_CHECK_EVERY, ACCOUNT_KEEP_DAYS, ACCOUNT_KEEP_MS, newUser, addConnection, tokenOf, tokenForSite, tokenLocked, rekey,
+  getUser, saveUser, findUserByEmail, createLoginToken, peekLoginToken, consumeLoginToken, loginRateOk, rateOk, allUserIds, saveOauthState, takeOauthState, dueForTokenCheck, tokenCheckAgainSoon, tokenCheckCursor, setTokenCheckCursor, TOKEN_CHECK_EVERY, ACCOUNT_KEEP_DAYS, ACCOUNT_KEEP_MS, newUser, addConnection, tokenOf, tokenForSite, tokenLocked, rekey, rekeyCron,
   primaryUrl, bareHost, domainsOf, localeOf, newSite, normalizeSite, refreshMeta, getSite, getSites, saveSite, updateSite, allSiteIds, deleteSite, enforceLimit, removeConnection, disconnectSites, keywordCount,
   monthOf, usageOf, addUsage, SEARCH_ENGINES, createRun, getRun, saveRun, activeRunIds, takeTasks, requeue, tasksLeft, saveResult, results, resultCount, endRun, pushHistory, history, expireRun, takeCalls, callsToday, addSerp, serpThisMonth, hourOf, nextHourAt, addSerpHour, takeSerpHour, serpThisHour, fillSerpHour,
   getAudit, saveAudit, getDraft, saveDraft, ensureReportToken, siteIdForReport, deleteReport, deleteUser, digestDone, lock, unlock

@@ -2033,6 +2033,111 @@ const getJ = (k) => { const v = db.get(k); return v ? JSON.parse(v) : null; };
     delete polarState.subs.sub_w1;
   }
 
+  console.log('a new SESSION_SECRET through the regular tick: slices, the end marker and the hourly status line');
+  {
+    const store = require('../api/_lib/store');
+    const jobsLib = require('../api/_lib/jobs');
+    const kvLib = require('../api/_lib/kv');
+    const OLD = process.env.SESSION_SECRET, NEW = 'the-new-session-secret-for-the-move-0002', OTHER = 'a-secret-no-deployment-has-0000002';
+    const secrets = (now, next) => { process.env.SESSION_SECRET = now; if (next) process.env.SESSION_SECRET_NEXT = next; else delete process.env.SESSION_SECRET_NEXT; };
+    const keyOfSecret = (s) => crypto.createHash('sha256').update(s).digest();
+    const idAs = (s) => crypto.createHash('sha256').update('key id:').update(keyOfSecret(s)).digest('hex').slice(0, 8);
+    const sigAs = (s, id) => crypto.createHmac('sha256', s).update('billing:' + id).digest('hex').slice(0, 24);
+    const b64u = (b) => Buffer.from(b).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const sealAs = (obj, s) => { const iv = crypto.randomBytes(12); const c = crypto.createCipheriv('aes-256-gcm', keyOfSecret(s), iv); const d = Buffer.concat([c.update(JSON.stringify(obj), 'utf8'), c.final()]); return b64u(iv) + '.' + b64u(d) + '.' + b64u(c.getAuthTag()); };
+    const OLD_ID = idAs(OLD), NEW_ID = idAs(NEW);
+    const keepUsers = db.get('users:all'), keepSites = db.get('sites:all');
+    db.set('users:all', new Set());
+    db.set('sites:all', new Set());
+    const realLog = console.log, realMget = kvLib.mgetJSON;
+    let lines = [];
+    const all = [];
+    console.log = (...a) => { const s = a.map(String).join(' '); if (s.startsWith('[rekey] ')) { lines.push(s); all.push(s); } else realLog(...a); };
+    try {
+      const logged = (kind) => lines.filter((l) => l.startsWith('[rekey] ' + kind + ' ')).map((l) => JSON.parse(l.slice(kind.length + 9)));
+      const userReads = [];
+      kvLib.mgetJSON = (keys) => { if (keys.some((k) => String(k).startsWith('user:'))) userReads.push(keys.length); return realMget(keys); };
+      const tick = async () => { lines = []; userReads.length = 0; db.delete('lock:tick'); return request(port, 'GET', '/cron/tick', { headers: { authorization: 'Bearer cronkey' } }); };
+      const anHourLater = () => { for (const k of [...db.keys()]) if (k.startsWith('rekey:status:')) { db.delete(k); ttl.delete(k); } };
+      const mk = async (id, extra, tokens) => { const u = Object.assign(store.newUser({ id, email: id + '@example.org', firstName: 'C' }), extra || {}); for (const t of tokens || []) store.addConnection(u, t, 'Conn', []); await store.saveUser(u); return u; };
+      const ids4 = ['cr_a', 'cr_b', 'cr_c', 'cr_d'];
+      const snap = () => JSON.stringify(ids4.map((id) => db.get('user:' + id)));
+      secrets(OLD, '');
+      await mk('cr_a', null, ['tok_abc', 'tok_abc']);
+      await mk('cr_b', { plan: 'solo', billing: { provider: 'polar', subscriptionId: 'sub_cr_b', status: 'active' } }, ['tok_abc']);
+      await mk('cr_c', { noAccessAt: Date.now() }); // without an authorization since now: the tick's look at the tokens leaves it as it is
+      await mk('cr_d', { connections: [{ id: 'conn_lost', tokenEnc: sealAs({ t: 'tok_abc' }, OTHER), label: 'Lost', authorizedAt: 1, siteIds: [] }] });
+
+      // without SESSION_SECRET_NEXT: no slice, and one status line an hour
+      anHourLater();
+      const before = snap();
+      let r = await tick();
+      let st = logged('status');
+      assert(r.status === 200 && JSON.parse(r.body).started !== undefined && logged('slice').length === 0 && snap() === before && !db.has('rekey:pass') && !db.has('rekey:done'), 'without SESSION_SECRET_NEXT the tick does its usual work and no slice: nothing is written');
+      assert(st.length === 1 && st[0].next === false && st[0].keyIds.SESSION_SECRET === OLD_ID && st[0].keyIds.SESSION_SECRET_NEXT === null && st[0].accounts === 4 && st[0].tokens.total === 4 && st[0].tokens.byKeyId[OLD_ID] === 3 && st[0].tokens.unreadable === 1 && st[0].legacySig.had === 0 && st[0].legacySig.accounts === 4 && st[0].left === 0 && st[0].complete,
+        'the status line says which key this deployment has and how many stored tokens each key opens, also without SESSION_SECRET_NEXT');
+      r = await tick();
+      assert(logged('status').length === 0 && logged('slice').length === 0, 'a second tick in the same hour logs no second status line');
+
+      // with SESSION_SECRET_NEXT: slices until a whole pass finds nothing left, then nothing more
+      secrets(OLD, NEW);
+      db.delete('lock:tick');
+      lines = [];
+      await jobsLib.tick({ budgetMs: 1000 });
+      assert(logged('slice').length === 0 && snap() === before, 'a tick with no time left takes no slice');
+      r = await tick();
+      let sl = logged('slice');
+      st = logged('status');
+      assert(sl.length === 1 && sl[0].accounts === 4 && sl[0].rekeyed === 3 && sl[0].legacySig.added === 4 && sl[0].unreadable === 1 && sl[0].written === 4 && sl[0].passComplete && !sl[0].done && userReads.length > 0, 'the next tick takes a slice: the three tokens move to the new key and the four accounts get legacySig');
+      assert(['cr_a', 'cr_b'].every((id) => getJ('user:' + id).connections.every((c) => c.tokenEnc.startsWith('k' + NEW_ID + ':') && store.tokenOf(c) === 'tok_abc')) && ids4.every((id) => getJ('user:' + id).legacySig === sigAs(OLD, id)), 'the slice did the same as the job by hand');
+      assert(st.length === 1 && st[0].next === true && st[0].keyIds.SESSION_SECRET === OLD_ID && st[0].keyIds.SESSION_SECRET_NEXT === NEW_ID && st[0].tokens.byKeyId[OLD_ID] === 0 && st[0].tokens.byKeyId[NEW_ID] === 3 && st[0].legacySig.had === 4 && st[0].left === 0 && !st[0].done,
+        'the deployment with both keys logs its own status line in the same hour, with both key ids and the tokens per key id');
+      r = await tick();
+      sl = logged('slice');
+      assert(sl.length === 1 && sl[0].accounts === 4 && sl[0].rekeyed === 0 && sl[0].legacySig.added === 0 && sl[0].written === 0 && sl[0].passComplete && sl[0].done && getJ('rekey:done').kid === NEW_ID && logged('status').length === 0, 'a whole pass that finds nothing left marks the move done for the new key id');
+      const settled = snap();
+      r = await tick();
+      assert(r.status === 200 && lines.length === 0 && userReads.length === 0 && snap() === settled, 'once done, the tick takes no slice and reads no account');
+
+      // something to move comes back after the end: the hourly status finds it and the slices start again, one account a slice
+      secrets(OLD, '');
+      await mk('cr_e', null, ['tok_abc']);
+      await mk('cr_f', null, ['tok_abc']);
+      secrets(OLD, NEW);
+      anHourLater();
+      lines = [];
+      await store.rekeyCron(6000);
+      st = logged('status');
+      assert(logged('slice').length === 0 && st.length === 1 && st[0].left === 4 && !st[0].done && !db.has('rekey:done'), 'the hourly status line finds what is left to move and lifts the end marker');
+      const slices = [];
+      for (let i = 0; i < 20; i++) { lines = []; await store.rekeyCron(-2); const one = logged('slice'); if (!one.length) break; slices.push(one[0]); }
+      assert(slices.length === 12 && slices.every((x) => x.accounts === 1) && slices.map((x) => x.passComplete).join() === 'false,false,false,false,false,true,false,false,false,false,false,true' && slices.filter((x) => x.done).length === 1 && slices[11].done && slices.reduce((a, x) => a + x.rekeyed, 0) === 2,
+        'a slice out of time goes on where the last one stopped: one pass over the six accounts moves the two tokens, the next pass finds nothing and ends it');
+      assert(['cr_e', 'cr_f'].every((id) => getJ('user:' + id).connections[0].tokenEnc.startsWith('k' + NEW_ID + ':') && getJ('user:' + id).legacySig === sigAs(OLD, id)) && !db.has('rekey:pass'), 'the accounts that came back are moved too');
+
+      // the deployment with only the new secret: its own status line, no slice
+      secrets(NEW, '');
+      r = await tick();
+      st = logged('status');
+      const vercelSide = all.map((l) => l.startsWith('[rekey] status ') && JSON.parse(l.slice(15))).filter((x) => x && x.next);
+      assert(logged('slice').length === 0 && st.length === 1 && st[0].next === false && st[0].keyIds.SESSION_SECRET === NEW_ID && st[0].keyIds.SESSION_SECRET_NEXT === null && st[0].tokens.byKeyId[NEW_ID] === 5 && st[0].tokens.unreadable === 1 && st[0].legacySig.had === 6 && st[0].legacySig.accounts === 6 && vercelSide.length && vercelSide.every((x) => x.keyIds.SESSION_SECRET_NEXT === st[0].keyIds.SESSION_SECRET),
+        'the deployment with only the new secret logs its status line too: its key id is the other one\'s SESSION_SECRET_NEXT, and it opens every token but the one no key opens');
+
+      // what was logged
+      const ALLOWED = new Set(['next', 'keyIds', 'SESSION_SECRET', 'SESSION_SECRET_NEXT', 'accounts', 'withBilling', 'tokens', 'total', 'byKeyId', 'unreadable', 'legacySig', 'had', 'added', 'left', 'done', 'complete', 'rekeyed', 'written', 'gone', 'passComplete']);
+      const counts = (v) => v === null || typeof v === 'number' || typeof v === 'boolean' || (typeof v === 'string' && /^[0-9a-f]{8}$/.test(v)) || (!!v && typeof v === 'object' && !Array.isArray(v) && Object.entries(v).every(([k, x]) => (ALLOWED.has(k) || /^[0-9a-f]{8}$/.test(k)) && counts(x)));
+      const secretish = [OLD, NEW, OTHER, 'tok_abc', '@', 'cr_'].concat(['cr_a', 'cr_b', 'cr_c', 'cr_d', 'cr_e', 'cr_f'].flatMap((id) => [sigAs(OLD, id), sigAs(NEW, id)]));
+      assert(all.length >= 16 && all.every((l) => /^\[rekey\] (slice|status) \{/.test(l) && counts(JSON.parse(l.slice(l.indexOf('{')))) && !l.includes('[redacted]') && !secretish.some((x) => l.includes(x))),
+        'every [rekey] line holds counts, true or false and 8-character key ids only: no secret, signature, token, email or account id');
+    } finally {
+      console.log = realLog;
+      kvLib.mgetJSON = realMget;
+    }
+    secrets(OLD, '');
+    for (const k of [...db.keys()]) if (/^(user:cr_|email:cr_|rekey:|connchk:|lock:rekey$|lock:tick$|lock:conncheck$|conncursor$)/.test(k)) { db.delete(k); ttl.delete(k); }
+    for (const [k, v] of [['users:all', keepUsers], ['sites:all', keepSites]]) { if (v) db.set(k, v); else db.delete(k); }
+  }
+
   console.log('where the requests of the whole run went');
   {
     const expected = { ['127.0.0.1:' + redisPort]: 'the database', ['127.0.0.1:' + aiPort]: 'AI engines and keyword data', ['127.0.0.1:' + resendPort]: 'mail', ['127.0.0.1:' + wfPort]: 'the Webflow API', ['127.0.0.1:' + polarPort]: 'billing' };

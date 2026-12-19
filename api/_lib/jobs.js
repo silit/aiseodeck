@@ -480,6 +480,8 @@ async function tick(opts) {
       const c = await checkConnections(now, 8000);
       if (c.asked) out.tokens = c;
     }
+    // with time left, one slice of a move to a new SESSION_SECRET and its hourly status line (store.rekeyCron)
+    if (Date.now() < deadline - 8000) await store.rekeyCron(6000);
   } finally {
     await store.unlock('tick');
   }
