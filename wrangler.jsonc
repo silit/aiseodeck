@@ -1,0 +1,24 @@
+// AI SEO Deck on Cloudflare Workers (see worker/index.js). Built by Workers Builds from this repository:
+// deploy command `npx wrangler deploy --var COMMIT_SHA:$WORKERS_CI_COMMIT_SHA`, so /version names the commit.
+// The settings are the same as on Vercel (.env.example) and go in the Worker's Variables and Secrets.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "aiseodeck",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    // Every request reaches the Worker first, so the static files get the same security headers as the app.
+    "run_worker_first": true,
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none"
+  },
+  "workers_dev": true,
+  "preview_urls": false,
+  "triggers": { "crons": ["*/5 * * * *"] },
+  // Settings typed in the dashboard stay when this file is deployed again.
+  "keep_vars": true,
+  "observability": { "enabled": true }
+}

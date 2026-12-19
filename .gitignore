@@ -4,3 +4,4 @@ node_modules/
 extension/bundle.zip
 extension/review.zip
 preview/
+.wrangler/
